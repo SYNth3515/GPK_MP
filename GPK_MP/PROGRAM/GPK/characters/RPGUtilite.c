@@ -1189,6 +1189,32 @@ void AddExpAndShow(ref chref, int _exp)
 // boal -->
 
 
+// COOP s50v: the officer of a player of the coop game (net\coop\CoopHost.c: the id "CoopOff_<nick>") gets the experience of
+// the hero whole (single player gives an officer a quarter on a post, a twentieth else), the weapons excepted (his own
+// fights teach him those); on a post of the ship (navigator, boatswain, cannoner, doctor, treasurer, carpenter) the ship
+// skills x3. Not in a game without such officers
+bool Coop_ExpShare(ref _ch, string _skill, float _addValue)
+{
+	if (!CheckAttribute(_ch, "id")) { return false; }
+	if (findSubStr(_ch.id, "CoopOff_", 0) != 0) { return false; }
+	if (_skill == "FencingLight") { return false; }
+	if (_skill == "Fencing") { return false; }
+	if (_skill == "FencingHeavy") { return false; }
+	if (_skill == "Pistol") { return false; }
+	bool bShip = false;
+	if (_skill == "Sailing") { bShip = true; }
+	if (_skill == "Accuracy") { bShip = true; }
+	if (_skill == "Cannons") { bShip = true; }
+	if (_skill == "Grappling") { bShip = true; }
+	if (_skill == "Defence") { bShip = true; }
+	if (_skill == "Repair") { bShip = true; }
+	if (_skill == "Commerce") { bShip = true; }
+	float fMul = 1.0;
+	if (bShip) { if (isOfficerInShip(_ch, false)) { fMul = 3.0; } }
+	AddCharacterExpToSkill(_ch, _skill, _addValue * fMul);
+	return true;
+}
+
 void AddCharacterExpToSkillSquadron(ref _refCharacter, string _skill, float _addValue)
 {
     int cn,i;
@@ -1260,6 +1286,7 @@ void AddCharacterExpToSkill(ref _chref, string _skill, float _addValue)
 				cn = GetPassenger(_chref,i);
 				if(cn!=-1)
 				{
+				   if (Coop_ExpShare(GetCharacter(cn), _skill, _addValue)) { continue; }		// COOP s50v
 				   if (isOfficerInShip(GetCharacter(cn), true))
 				   {
 				       AddCharacterExpToSkill(GetCharacter(cn), _skill, _addValue / 2.0);
@@ -1286,6 +1313,7 @@ void AddCharacterExpToSkill(ref _chref, string _skill, float _addValue)
 				cn = GetPassenger(_chref,i);
 				if(cn!=-1)
 				{
+				   if (Coop_ExpShare(GetCharacter(cn), _skill, _addValue)) { continue; }		// COOP s50v
 				   if (isOfficerInShip(GetCharacter(cn), true))
 				   {
 				       AddCharacterExpToSkill(GetCharacter(cn), _skill, _addValue / 4.0);
@@ -2545,5 +2573,6 @@ int GetBaseHeroNation()
 	{
 	    return sti(Items[sti(pchar.EquipedPatentId)].Nation);
 	}
+	if (!CheckAttribute(pchar, "BaseNation")) { return PIRATE; }		// COOP s63: the hero of a net client has none
 	return sti(pchar.BaseNation);
 }

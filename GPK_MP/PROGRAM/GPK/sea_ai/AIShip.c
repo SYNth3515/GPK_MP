@@ -18,6 +18,11 @@ int		iShipPriorityExecute = 2;
 int		iShipPriorityRealize = 31;
 bool	bUpdatePosMode = false;
 int		iVicSoundTime = 0;
+// COOP s55: the coop host at sea (net\coop\CoopHostSea.c CoopSea_Begin): the brander of the host, the boat rescue.
+// iCoopEscDead = the captain who has got the dying ship (ShipDead then kills that one), -1 none
+bool	bCoopEscOn = false;
+bool	bCoopEscBusy = false;
+int		iCoopEscDead = -1;
 string	sSeaStartMusicName;
 bool	isEnemyAround = false;
 
@@ -487,6 +492,8 @@ float Ship_MastDamage()
 	float z = GetEventData();
 	float fDamage = GetEventData();
 	aref rCharacter = GetEventData();
+	// COOP s67: the ship in the noclip / teleport of the coop host loses no mast on the rocks or the ships
+	if (CheckAttribute(rCharacter, "CoopNcX")) { if (iDamageType != SHIP_MAST_TOUCH_BALL) { return fDamage; } }
 
 	switch (iDamageType)
 	{
@@ -532,6 +539,7 @@ float Ship_MastDamage()
 		rCharacter.ship.sp = CalculateShipSP(rCharacter);  // рефрешим паруса от модели
 		rCharacter.Tmp.SpeedRecall = 0; // чтоб пересчитался маневр
 		RefreshBattleInterface();
+		Event("CoopSea_MastEvent", "ll", sti(rCharacter.index), iMastNum);		// COOP s67: the players see it fall (net\coop\CoopHostSea.c)
 	}
 
 	return fDamage;
@@ -1057,6 +1065,7 @@ void Ship_CheckSituation()
 	aref	rShipObject = GetEventData();
 	
 	if (sti(rCharacter.index) == nMainCharacterIndex) { return; }
+	if (CheckAttribute(rCharacter, "CoopHelm")) { return; }		// COOP s66: the own ship of a coop player: he sails, charges and fires it
 	if (LAi_IsDead(rCharacter) || sti(rCharacter.ship.type) == SHIP_NOTUSED) { return; }  // super fix boal
 	
 	//Log_Testinfo("Ship_CheckSituation " + rCharacter.id);
@@ -1949,6 +1958,7 @@ void Ship_Ship2IslandCollision()
 	z = GetEventData();
 
 	ref rOurCharacter = GetCharacter(iOurCharacterIndex);
+	if (CheckAttribute(rOurCharacter, "CoopNcX")) { return; }		// COOP s67: the noclip / teleport of the coop host (ship.dll p66)
 
     if (!CheckAttribute(rOurCharacter, "AlwaysSandbankManeuver"))  //boal
     {
@@ -1990,6 +2000,8 @@ void Ship_Ship2ShipCollision()
 	
 	ref rOurCharacter = GetCharacter(iOurCharacterIndex);
 
+	if (CheckAttribute(rOurCharacter, "CoopNcX")) { return; }		// COOP s67: the noclip / teleport of the coop host
+	if (iEnemyCharacterIndex >= 0) { if (CheckAttribute(&Characters[iEnemyCharacterIndex], "CoopNcX")) { return; } }
 	float fHP = (1.0 - fSlide) * fPower * 10.0;
 	//Trace("Ship->Ship touch: idx = " + iOurCharacterIndex + ", fpower = " + fPower + ", fHP = " + fHP + ", fSlide = " + fSlide);
 	Ship_ApplyHullHitpoints(rOurCharacter, fHP, KILL_BY_TOUCH, iEnemyCharacterIndex);
@@ -2063,6 +2075,7 @@ void Ship_ApplyCrewHitpoints(ref rOurCharacter, float fCrewHP)
 void Ship_ApplyHullHitpoints(ref rOurCharacter, float fHP, int iKillStatus, int iKillerCharacterIndex)
 {
    	if (LAi_IsImmortal(rOurCharacter)) { return; }
+	if (CheckAttribute(rOurCharacter, "CoopNcX")) { return; }		// COOP s67: the noclip / teleport of the coop host
 
 	float fCurHP;
 	float fMinus = 0.0;
@@ -2112,7 +2125,9 @@ void Ship_ApplyHullHitpoints(ref rOurCharacter, float fHP, int iKillStatus, int 
 	if (fCurHP <= 0.0)
 	{
 		fCurHP = 0.0;
+		iCoopEscDead = -1;
 		ShipDead(sti(rOurCharacter.index), iKillStatus, iKillerCharacterIndex);
+		if (iCoopEscDead >= 0) { iCoopEscDead = -1; return; }		// COOP s55: he sails another ship now (its hit points stay)
 	}
 	
     if(fCurHP > sti(RealShips[sti(rOurCharacter.ship.type)].HP))
@@ -2146,6 +2161,22 @@ void ShipDead(int iDeadCharacterIndex, int iKillStatus, int iKillerCharacterInde
     {
         if (MOD_BETTATESTMODE == "On") Log_Info("Error: ShipDead Нет корабля у iDeadCharacterIndex = "+iDeadCharacterIndex);
         return;
+    }
+    // COOP s55: the host or a coop officer with ShipEscape goes by boat to the nearest ship of the squadron (CoopSea_ShipDeadEv):
+    // the captain of that ship goes to the passengers and gets the dying ship
+    if (bCoopEscOn && !bCoopEscBusy)
+    {
+        iCoopEscDead = -1;
+        Event("CoopSea_ShipDeadEvent", "l", iDeadCharacterIndex);
+        if (iCoopEscDead >= 0)
+        {
+            int iCoopEscTo = iCoopEscDead;
+            bCoopEscBusy = true;
+            ShipDead(iCoopEscTo, iKillStatus, iKillerCharacterIndex);
+            bCoopEscBusy = false;
+            iCoopEscDead = iCoopEscTo;		// the hits inside have put it to -1: Ship_ApplyHullHitpoints must see it
+            return;
+        }
     }
     bool bDeadCompanion = IsCompanion(rDead);
 	rBaseShip = GetRealShip(sti(rDead.Ship.Type));
@@ -3178,7 +3209,7 @@ void Ship_CheckMainCharacter()
 			if(LAi_IsDead(rCharacter) == false && LAi_IsDead(rTargetCharacter) == false)
 			{
 				iAbordageShipEnemyCharacter = iAbordageStartNowCharacter;
-				Sea_AbordageLoad(SHIP_ABORDAGE, false); 
+				if (!Ship_CoopBrBoard(iAbordageStartNowCharacter)) { Sea_AbordageLoad(SHIP_ABORDAGE, false); }		// COOP s67
 			}
 		}
 	}
@@ -3779,7 +3810,7 @@ void Ship_UpdateParameters()
 										if (fRatio > 1.2)
 										{
 											iAbordageShipEnemyCharacter = sti(rCharacter.index);
-											Sea_AbordageLoad(SHIP_ABORDAGE, false);
+											if (!Ship_CoopBrBoard(sti(rCharacter.index))) { Sea_AbordageLoad(SHIP_ABORDAGE, false); }		// COOP s67
 										}
 										else
 										{
@@ -4235,3 +4266,13 @@ void EmptyFantom_DropGoodsToSea(ref rChar, int iFantomType)
 
 
 
+
+// COOP s67: the brander of the coop host is armed (the first order of net\coop\CoopHostSea.c CoopEsc_Brander): a boarding of his
+// ship blows it up instead (CoopEsc_BoardBoom sets CoopBrBoom for 5 s). true = no boarding. Single player: no attributes, false
+bool Ship_CoopBrBoard(int iBoarder)
+{
+	if (CheckAttribute(pchar, "CoopBrBoom")) { return true; }
+	if (!CheckAttribute(pchar, "CoopBrArmed")) { return false; }
+	Event("CoopSea_BrBoardEvent", "ll", nMainCharacterIndex, iBoarder);
+	return CheckAttribute(pchar, "CoopBrBoom");
+}

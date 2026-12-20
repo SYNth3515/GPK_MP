@@ -1,0 +1,12 @@
+; mod "sprint": [sprint] from [run] 2..22 on the sprint frames 1597..1617
+[sprint]
+speed = 2.07
+loop = true
+type = normal
+start_time = 1597
+end_time = 1617
+data = "Blend time", "0.2"		; sec
+data = "Walk speed", "4.20"		; m/sec
+data = "Turn speed", "5.5"		; rad/sec
+event = "LStep", 1601, normal
+event = "RStep", 1611, normal

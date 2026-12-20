@@ -1,0 +1,7 @@
+; mod "jump": jump 183..203, landing 203..211
+[jump]
+end_time = 203
+speed = 1.62
+[fall_land]
+end_time = 211
+speed = 1.62

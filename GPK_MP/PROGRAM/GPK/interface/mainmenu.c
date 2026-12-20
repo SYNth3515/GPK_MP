@@ -86,6 +86,16 @@ void InitInterface(string iniName)
 	oldMusicID = 0;
 	musicName = "";
 	SetMusic("music_MainMenu");
+	// COOP s50v: the coop host loads a save: the officer goes on to the connect window (net\coop\CoopClient.c)
+	if (bNCCoopRejoin) { SetEventHandler("MM_CoopRejoin", "MM_CoopRejoin", 0); PostEvent("MM_CoopRejoin", 700); }
+}
+
+void MM_CoopRejoin()
+{
+	DelEventHandler("MM_CoopRejoin", "MM_CoopRejoin");
+	if (!bNCCoopRejoin) { return; }
+	Trace("COOP s50v: the main menu opens the connect to the coop host");
+	MultiPress();
 }
 
 void NewGamePress()
@@ -570,7 +580,7 @@ void MM_UpdateVersionStatus()
 // GPK_MP: credits line "Специальная благодарность: <name>" above the version string
 // To add a person: raise MM_THANKS_COUNT and add one "case N" in MM_GetThanksText.
 // ============================================================================
-#define MM_THANKS_COUNT		3		// how many names
+#define MM_THANKS_COUNT		5		// how many names
 #define MM_THANKS_PERIOD	5000	// ms per name
 #define MM_THANKS_FADE		600		// ms of fade in / fade out
 #define MM_THANKS_X			550		// where the changing text starts (label ends 8 px left of it)
@@ -585,9 +595,11 @@ string MM_GetThanksText(int n)
 	string sRes = "";
 	switch (n)
 	{
-	case 0: sRes = "Разработка: Дамир Халилуллин (@tomaskdev)"; break;
-	case 1: sRes = "Тестирование: Вы"; break;
-	case 2: sRes = "Продам гараж"; break;
+	case 0: sRes = "Разработка и идея: Шурыгин Яков (@synthesis)"; break;
+	case 1: sRes = "Разработка: Дамир Халилуллин (@tomaskdev)"; break;
+	case 2: sRes = "Тестирование: Вы"; break;
+	case 3: sRes = "Продам гараж"; break;
+	case 4: sRes = "Кто-то вообще это читает?"; break;
 	}
 	return sRes;
 }

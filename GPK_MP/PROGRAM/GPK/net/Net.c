@@ -1,6 +1,7 @@
 #include "GPK\Net\Common.h"
 #include "GPK\Net\Extern.h"
 #include "GPK\Net\Net_Defines.h"
+#include "GPK\Net\coop\CoopDefs.h"		// COOP s49b
 #include "GPK\Net\NetServer.c"
 #include "GPK\Net\NetClient.c"
 #include "GPK\Net\NetFile.c"
@@ -86,6 +87,7 @@ void Net_Init()
 	NetModes[NETGAME_NAVAL].Name = "TeamDeathmatch";
 	NetModes[NETGAME_CONVOY].Name = "DefendTheConvoy";
 	NetModes[NETGAME_FORT].Name = "CaptureTheFort";
+	NetModes[NETGAME_COOP].Name = "CoopOfficers";		// COOP s49
 
 	// team colors
 	NetTeamColor[0] = argb(255, 255, 0, 0);

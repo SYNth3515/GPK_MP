@@ -86,7 +86,9 @@ void NetClient_MineSetY(int iSlot, float fTime)
 // высоту собственного корабля (его двигают волны) и слегка сглаживаем её, чтобы бочка следовала за волной
 void NetClient_MineUpdateLevel()
 {
-	ref rMe = NetClient_GetClient(NetClient_GetThisClientID());
+	int wLvl = NetClient_GetThisClientID();
+	if (NetClient_CoopSeaOn()) { wLvl = NetBI_MainID(); }		// s60: the host's sea: our own ship or the one of the host
+	ref rMe = NetClient_GetClient(wLvl);
 	float fShipY = stf(rMe.Ship.Pos.y);
 	if (fShipY < -50.0 || fShipY > 50.0) { return; }
 	if (!NCMineLevelInit)
@@ -104,7 +106,9 @@ void NetClient_MinesBob()
 	NetClient_MineUpdateLevel();
 	if (NCMineBobTick % 40 == 1)
 	{
-		ref rMeTr = NetClient_GetClient(NetClient_GetThisClientID());
+		int wLvlTr = NetClient_GetThisClientID();
+		if (NetClient_CoopSeaOn()) { wLvlTr = NetBI_MainID(); }
+		ref rMeTr = NetClient_GetClient(wLvlTr);
 		Trace("COOP: mine level=" + NCMineLevel + " shipY=" + stf(rMeTr.Ship.Pos.y));
 	}
 	float fTime = NCMineBobTick * 0.05;
@@ -253,6 +257,7 @@ void NetClient_BranderDisarm() { NetClient_BranderArmed = false; }
 
 void NetClient_ShipBranderPress()
 {
+	if (NetClient_CoopSeaOn()) { NetClient_CoopPerkUse(4); return; }		// COOP s63: the brander of our own ship (the host: CoopEsc_OffBrander)
 	// COOP: the brander is an active perk of single player: the "All active perks" switch or (s28) bought in the lobby
 	if (!NetClient_SeaPerk(NET_SPERK_BRANDER)) { return; }
 	if (NetClient_IsThisShipDead()) { return; }

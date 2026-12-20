@@ -201,6 +201,12 @@ void NetBI_SetParameterData()
 	NetBInterface.textinfo.Date.pos.x = sti(showWindow.right) - RecalculateHIcon(104);
 	NetBInterface.textinfo.Date.pos.y = RecalculateVIcon(200);
 	NetBInterface.textinfo.Date.text = XI_convertString("Date:")+GetDataDay()+" "+XI_ConvertString("target_month_" + GetDataMonth())+" "+GetDataYear();
+	// s54: on the sea of the coop host the date and the time of the host (NSC_COOP_SPYINFO 255), as single player shows them
+	if (NetClient_CoopSeaOn())
+	{
+		NetBInterface.textinfo.Date.refreshable = true;
+		if (NetClient_CoopHudDateStr() != "") { NetBInterface.textinfo.Date.text = XI_convertString("Date:") + NetClient_CoopHudDateStr(); }
+	}
 	//
 	NetBInterface.textinfo.Location.font = "interface_normal";
 	NetBInterface.textinfo.Location.scale = 1.1;
@@ -402,6 +408,13 @@ void NetBI_InitializeCommands()
 	NetBInterface.Commands.Turn180.event		= "BI_Turn180";
 	NetBInterface.Commands.Turn180.note			= GetConvertStr("Turn180", "AbilityDescribe.txt");
 
+	NetBInterface.Commands.Cabin.enable		= false;		// COOP s75: a coop player without a ship walks the ship of the host
+	NetBInterface.Commands.Cabin.picNum		= 27;
+	NetBInterface.Commands.Cabin.selPicNum	= 11;
+	NetBInterface.Commands.Cabin.texNum		= 1;
+	NetBInterface.Commands.Cabin.event		= "BI_Cabin";
+	NetBInterface.Commands.Cabin.note		= "Каюта";
+
 	NetBInterface.charge.charge1.picNum		= 32; // balls
 	NetBInterface.charge.charge1.selPicNum	= 40;
 	NetBInterface.charge.charge2.picNum		= 35; // grapes
@@ -499,7 +512,7 @@ void NetBI_InitBattleInterface()
 		NetBInterface.ShipSpeedScaler = 1.0 / 3.0;
 	}
 
-	NetBInterface.MainChrIndex = NetClient_GetThisClientID();
+	NetBInterface.MainChrIndex = NetBI_MainID();
 	CreateEntity(&NetBInterface,"battle_interface");
 	NetBInterface.Server = false;
 	DeleteAttribute(&NetBInterface,"navigation");
@@ -586,7 +599,7 @@ ref Net_GetCooldownFactor()
 {
 	string sComName = GetEventData();
 	BI_g_fRetVal = 1.0;
-	ref chref = NetClient_GetClient( NetClient_GetThisClientID() );
+	ref chref = NetClient_GetClient( NetBI_MainID() );
 
 	if( sComName == "BI_Repair" ) {
 		float f1 = stf(chref.skills.repair.totalcooldowntime);
@@ -601,7 +614,7 @@ ref Net_GetCooldownFactor()
 
 ref Net_GetCurrentCharge()
 {
-	int wChrID = NetClient_GetThisClientID();
+	int wChrID = NetBI_MainID();
 	ref chref = NetClient_GetClient( wChrID );
 	NetBI_intNRetValue[0] = -1;
 
@@ -646,9 +659,10 @@ ref Net_GetCurrentCharge()
 
 void NetBI_CreateShipPrivate(int wNetClientID)
 {
-	int wNetThisClient = NetClient_GetThisClientID();
+	int wNetThisClient = NetBI_MainID();
 
 	ref rc = NetClient_GetClient(wNetClientID);
+	if (NetClient_CoopSeaOn()) { NetBI_CoopCreateShip(wNetClientID, rc); return; }		// COOP s50y
 
 	bool myShip = false;
 	int shipRelation = BI_RELATION_ENEMY;
@@ -718,7 +732,7 @@ void NetBI_CreateShip()
 	NetBI_CreateShipPrivate(wNetClientID);
 	// COOP s27: the relation / colour of a ship depends on OUR team: the ships created before our own one (our team was not
 	// known yet) could stay with the wrong colour on the minimap. When our ship appears, all the others are set again.
-	if (wNetClientID == NetClient_GetThisClientID())
+	if (wNetClientID == NetBI_MainID())
 	{
 		for (int iBIR=0; iBIR<NET_MAXCLIENTS; iBIR++)
 		{
@@ -742,7 +756,7 @@ void NetBI_DeleteShip()
 // our own ship is put into it again as the main ship.
 void NetBI_MainShipAgain()
 {
-	int wMe = NetClient_GetThisClientID();
+	int wMe = NetBI_MainID();
 	if (wMe < 0 || wMe >= NET_MAXCLIENTS) { return; }
 	if (!COOP_CliSlotLive(wMe)) { return; }
 	if (!CheckAttribute(&NCClients[wMe], "CoopReady")) { return; }
@@ -758,14 +772,14 @@ void NetBI_MainShipAgain()
 void NetBI_DelShip(int wDel)
 {
 	SendMessage(&NetBInterface, "ll", BI_IN_DELETE_SHIP, wDel);
-	if (wDel != NetClient_GetThisClientID()) { NetBI_MainShipAgain(); }
+	if (wDel != NetBI_MainID()) { NetBI_MainShipAgain(); }
 }
 
 void NetBI_DeadShip()
 {
 	// COOP: the ships that sank / were wrecked leave the interface (their bars of hull, sails and crew and their pointer):
 	// the engine does it itself in single player when it deletes the ship entity, here the entity stays
-	int wBIThis = NetClient_GetThisClientID();
+	int wBIThis = NetBI_MainID();
 	for (int i=0; i<NET_MAXCLIENTS; i++)
 	{
 		if (i == wBIThis) { continue; }
@@ -786,6 +800,7 @@ void NetBI_SetPossibleCommands()
 
 	// для главного персонажа
 	// COOP: a wrecked (respawn) / sinking ship has no commands
+	if (NetClient_CoopSeaOn()) { NetBI_CoopCommands(); return; }		// COOP s50y
 	bool bAlive = !NetClient_IsThisShipDead();
 	bool bPerks = bAlive;		// COOP s28: every active perk by itself (bought in the lobby or the switch of the server)
 
@@ -809,7 +824,7 @@ void NetBI_SetPossibleCommands()
 
 ref NetBI_GetCooldownFactor()
 {
-	ref chref = NetClient_GetClient( NetClient_GetThisClientID() );
+	ref chref = NetClient_GetClient( NetBI_MainID() );
 }
 
 ref NetBI_CommandEndChecking()
@@ -850,6 +865,9 @@ ref NetBI_CommandEndChecking()
 		NetBI_retComValue = 0;
 		break;
 	case "BI_InstantRepair":
+		NetBI_retComValue = 0;
+		break;
+	case "BI_Cabin":
 		NetBI_retComValue = 0;
 		break;
 	}
@@ -935,6 +953,9 @@ void NetBI_LaunchCommand()
 		break;
 	case "BI_InstantRepair":
 		NetClient_UseActivePerk(NET_APERK_INSTANTREPAIR);
+		break;
+	case "BI_Cabin":		// COOP s75
+		NetClient_CoopWalkAsk(1);
 		break;
 	}
 }
@@ -1136,7 +1157,8 @@ void Net_GetSpyShipUV(int nShipType, ref rLeft, ref rTop, ref rRight, ref rBotto
 // distance (2D) from our ship to the other ship / the fort, like Ship_GetDistance2D of the single player
 float Net_SpyGlassDistance(ref chref, bool bFort)
 {
-	ref rThis = NetClient_GetClient(NetClient_GetThisClientID());
+	if (NetClient_CoopSeaOn()) { return Net_CoopSpyDistance(chref, bFort); }		// s59
+	ref rThis = NetClient_GetClient(NetBI_MainID());
 
 	float fX1 = 0.0;
 	float fZ1 = 0.0;
@@ -1221,7 +1243,26 @@ string Net_SpyGlassFacePath(ref chref)
 #define ISG_FORT_OZ			8.0		// (world z), NET_FORT_COLL_OZ
 
 int iSpyTickNo = 0;		// timer ticks
+int iSpyEvTrace = 0;
+bool bSpyCoopShip = false;		// s54: the panel shows a ship of the coop sea picked by the script
+bool bSpyEngineBad = false;		// s58: the engine aims at a ship we do not show (the ship we stand on): its panel goes every tick
+
 int iSpyEngineTick = -100;	// tick of the last SetTelescopeInfo of the engine (a ship is in the view)
+bool bSpyCoopOffDone = false;	// s63: the panel went when the telescope of the coop sea went
+
+// s63: the panel of the coop sea goes: the target of the engine becomes the fort (2: SetTarget(253)) and then none (3); while
+// the script shows its own panel (bSpyFortShown) the fort stays the target with that data
+void Net_SpyDropEngine()
+{
+	if (bSpyFortShown)
+	{
+		SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, 2);
+		return;
+	}
+	sSpyShownKey = "";
+	SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, 2);
+	SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, 3);
+}
 int iSpyLastId = -2;
 int iSpyTraceCnt = 0;
 
@@ -1254,9 +1295,17 @@ bool NetClient_SpyFortInView()
 	sSpyFortWhy = "view is vertical";
 	float fHor = sqrt(dx * dx + dz * dz);
 	if (fHor < 0.001) { return false; }
+	if (NetClient_CoopSeaOn()) { return NetClient_CoopFortInView(rFort, cx, cy, cz, dx / fHor, dz / fHor, dy / fHor); }		// s61
 
-	float vx = stf(rFort.SpyGlass.x) + ISG_FORT_OX - cx;		// the middle of the model, not the locator (the admin fort has its shift in SpyGlass.x/z already)
-	float vz = stf(rFort.SpyGlass.z) + ISG_FORT_OZ - cz;
+	// s56: the fort of the coop sea is the one of single player: its point is not the one of the fort of the net game
+	float fFoOX = ISG_FORT_OX;
+	float fFoOZ = ISG_FORT_OZ;
+	float fFoRad = ISG_FORT_RADIUS;
+	float fFoRadK = ISG_FORT_RADIUS_K;
+	float fFoVT = ISG_FORT_VTOL;
+	if (NetClient_CoopSeaOn()) { fFoOX = 0.0; fFoOZ = 0.0; fFoRad = 80.0; fFoRadK = 0.03; fFoVT = 45.0; }		// s58: narrower (it was seen nearly everywhere)
+	float vx = stf(rFort.SpyGlass.x) + fFoOX - cx;		// the middle of the model, not the locator (the admin fort has its shift in SpyGlass.x/z already)
+	float vz = stf(rFort.SpyGlass.z) + fFoOZ - cz;
 	float fDist = sqrt(vx * vx + vz * vz);
 	fSpyDbgDist = fDist;
 	sSpyFortWhy = "too close / too far";
@@ -1270,14 +1319,86 @@ bool NetClient_SpyFortInView()
 	if (fLateral < 0.0) { fLateral = -fLateral; }
 	fSpyDbgLat = fLateral;
 	sSpyFortWhy = "fort is aside of the view ray";
-	if (fLateral > ISG_FORT_RADIUS + ISG_FORT_RADIUS_K * fForward) { return false; }
+	if (fLateral > fFoRad + fFoRadK * fForward) { return false; }
 
 	float fRayY = cy + (dy / fHor) * fForward;		// height of the view ray at the fort
 	float fVert = fRayY - ISG_FORT_HEIGHT;
 	if (fVert < 0.0) { fVert = -fVert; }
 	fSpyDbgVert = fVert;
 	sSpyFortWhy = "view ray is too high / low at the fort";
-	if (fVert > ISG_FORT_VTOL) { return false; }
+	if (fVert > fFoVT) { return false; }
+	sSpyFortWhy = "IN VIEW";
+	return true;
+}
+
+// s61: the fort of the coop sea is the box of its cannons (net\coop\CoopHostSea.c CoopSea_FortBox): the horizontal view ray
+// crosses the box (grown by a margin) and its height there is between the sea and the top of the fort
+bool NetClient_CoopFortInView(ref rFort, float cx, float cy, float cz, float ux, float uz, float fSlope)
+{
+	float fBX = stf(rFort.SpyGlass.x);
+	float fBZ = stf(rFort.SpyGlass.z);
+	float fBY = 25.0;
+	float fRX = 80.0;
+	float fRY = 20.0;
+	float fRZ = 80.0;
+	if (CheckAttribute(rFort, "CoopFort.RX"))
+	{
+		fBY = stf(rFort.CoopFort.BY);
+		fRX = stf(rFort.CoopFort.RX);
+		fRY = stf(rFort.CoopFort.RY);
+		fRZ = stf(rFort.CoopFort.RZ);
+	}
+	float vx = fBX - cx;
+	float vz = fBZ - cz;
+	float fDist = sqrt(vx * vx + vz * vz);
+	fSpyDbgDist = fDist;
+	sSpyFortWhy = "too far";
+	if (fDist > ISG_FORT_MAXDIST) { return false; }
+	float fM = 15.0 + 0.01 * fDist;
+	float fX0 = vx - fRX - fM;
+	float fX1 = vx + fRX + fM;
+	float fZ0 = vz - fRZ - fM;
+	float fZ1 = vz + fRZ + fM;
+	float t0 = 0.0;
+	float t1 = 100000.0;
+	float ta, tb, tc;
+	sSpyFortWhy = "fort is aside of the view ray";
+	if (ux > -0.0001 && ux < 0.0001)
+	{
+		if (fX0 > 0.0 || fX1 < 0.0) { return false; }
+	}
+	else
+	{
+		ta = fX0 / ux;
+		tb = fX1 / ux;
+		if (ta > tb) { tc = ta; ta = tb; tb = tc; }
+		if (ta > t0) { t0 = ta; }
+		if (tb < t1) { t1 = tb; }
+	}
+	if (uz > -0.0001 && uz < 0.0001)
+	{
+		if (fZ0 > 0.0 || fZ1 < 0.0) { return false; }
+	}
+	else
+	{
+		ta = fZ0 / uz;
+		tb = fZ1 / uz;
+		if (ta > tb) { tc = ta; ta = tb; tb = tc; }
+		if (ta > t0) { t0 = ta; }
+		if (tb < t1) { t1 = tb; }
+	}
+	fSpyDbgFwd = t0;
+	fSpyDbgLat = t1;
+	if (t0 > t1) { return false; }
+	float fY0 = cy + fSlope * t0;
+	float fY1 = cy + fSlope * t1;
+	float fLo = fY0;
+	float fHi = fY1;
+	if (fLo > fHi) { fLo = fY1; fHi = fY0; }
+	fSpyDbgVert = fY0;
+	sSpyFortWhy = "view ray is too high / low at the fort";
+	if (fHi < -5.0) { return false; }
+	if (fLo > fBY + fRY + 15.0) { return false; }
 	sSpyFortWhy = "IN VIEW";
 	return true;
 }
@@ -1293,6 +1414,17 @@ void NetClient_SpyFortUpdate()
 
 	if (!bNetTelescopeOn)
 	{
+		if (NetClient_CoopSeaOn())		// s63: once when the telescope goes: the target of the engine too
+		{
+			if (!bSpyCoopOffDone)
+			{
+				bSpyCoopOffDone = true;
+				bSpyFortShown = false;
+				bSpyEngineBad = false;
+				Net_SpyDropEngine();
+			}
+			return;
+		}
 		if (bSpyFortShown)
 		{
 			bSpyFortShown = false;
@@ -1303,8 +1435,23 @@ void NetClient_SpyFortUpdate()
 		return;
 	}
 
+	bSpyCoopOffDone = false;		// s63
 	// the engine keeps sending SetTelescopeInfo while a ship is in the view: the ship has the priority
 	if (iSpyTickNo - iSpyEngineTick < 5) { return; }
+
+	// s54: on the coop sea the engine aims at the ship we stand on (the deck of the host): the script picks the ship along the view
+	if (NetClient_CoopSeaOn())
+	{
+		int wCoopSpy = NetClient_CoopShipAlong(25.0, 3000.0);
+		if (wCoopSpy >= 0)
+		{
+			bSpyFortShown = true;		// hidden below as the fort when it leaves the view
+			bSpyCoopShip = true;
+			Net_SpyGlassShow(wCoopSpy);
+			bSpyCoopShip = false;
+			return;
+		}
+	}
 
 	bool bFortView = NetClient_SpyFortInView();
 	// log when the reason changes (and not more often than every 60 calls)
@@ -1319,6 +1466,16 @@ void NetClient_SpyFortUpdate()
 	}
 	if (!bFortView)
 	{
+		if (NetClient_CoopSeaOn())		// s63: nothing in the view: no panel (the target of the engine goes too)
+		{
+			if (bSpyFortShown || bSpyEngineBad)
+			{
+				bSpyFortShown = false;
+				bSpyEngineBad = false;
+				Net_SpyDropEngine();
+			}
+			return;
+		}
 		if (bSpyFortShown)
 		{
 			bSpyFortShown = false;
@@ -1351,13 +1508,64 @@ void NetClient_SpyFortTick()
 	NetClient_SpyFortUpdate();
 }
 
+// COOP s51: a flag scope.show.<name> of a spyglass of single player (ITEMS\initItems.c)
+bool Net_SpyFlag(aref arS, string sName)
+{
+	if (!CheckAttribute(arS, "scope.show." + sName)) { return false; }
+	return sti(arS.scope.show.(sName)) != 0;
+}
+
 // event SetTelescopeInfo of the engine
 void Net_SetSpyGlassData()
 {
 	int wNetClientID = GetEventData();
+	if (NetClient_CoopSeaOn())		// s54: what the engine aims at on the coop sea (the script picks the ship there: NetClient_SpyFortUpdate)
+	{
+		if (iSpyEvTrace < 12)
+		{
+			iSpyEvTrace++;
+			int iSpyCan = 0;
+			if (Net_SpyGlassCanShow(wNetClientID)) { iSpyCan = 1; }
+			Trace("COOP s54: SetTelescopeInfo " + wNetClientID + " can " + iSpyCan + " main " + NetBI_MainID());
+		}
+	}
+	// s61: on the coop sea every target of the engine (the fort too: it returned before and the panel of the engine stayed on
+	// with the data of the last ship / fort when the look had gone to the sea) is hidden unless the script shows its own one
+	if (NetClient_CoopSeaOn())
+	{
+		// s63: the target of the engine (the ship we stand on, a ship left long ago) showed the last data of the script: it becomes
+		// the fort (2) and then none (3). The nested SetTelescopeInfo of 253 and of -1 come here too.
+		if (wNetClientID >= 0 && wNetClientID != NET_FORTCLIENT)
+		{
+			bSpyEngineBad = true;
+			Net_SpyDropEngine();
+		}
+		else
+		{
+			if (!bSpyFortShown) { SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, 3); }
+		}
+		return;
+	}
 	if (wNetClientID == NET_FORTCLIENT) { return; }		// COOP s27: the engine keeps the fort as its target (MSG_ISG_VISIBLE 2): the script shows it itself
-	if (!Net_SpyGlassCanShow(wNetClientID)) { return; }	// COOP s27: a ship we can not show does not block the fort
+	// s59: on the coop sea the engine aims by its own test and keeps a ship long after the look has left it (the tartane
+	// over the fort): the script picks there (NetClient_SpyFortUpdate), the target of the engine is never shown
+	if (!Net_SpyGlassCanShow(wNetClientID) || NetClient_CoopSeaOn())		// COOP s27: a ship we can not show does not block the fort
+	{
+		// s56: on the coop sea it is the ship we stand on: the panel of the engine kept its empty data (Caravella Noname)
+		if (NetClient_CoopSeaOn())
+		{
+			bSpyEngineBad = true;
+			if (!bSpyFortShown)
+			{
+				SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, false);
+				SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, 3);
+				sSpyShownKey = "";
+			}
+		}
+		return;
+	}
 	iSpyEngineTick = iSpyTickNo;
+	bSpyEngineBad = false;
 	bSpyFortShown = false;
 	sSpyShownKey = "";
 	Net_SpyGlassShow(wNetClientID);
@@ -1369,11 +1577,13 @@ bool Net_SpyGlassCanShow(int wNetClientID)
 	if (wNetClientID < 0) { return false; }
 	if (wNetClientID == NET_FORTCLIENT) { return true; }
 	if (wNetClientID >= NET_MAXCLIENTS) { return false; }
-	if (wNetClientID == NetClient_GetThisClientID()) { return false; }		// COOP s27: the deck camera looked at our own ship
+	if (wNetClientID == NetBI_MainID()) { return false; }		// COOP s27: the deck camera looked at our own ship
 	if (CheckAttribute(&NCClients[wNetClientID], "ShipGone"))
 	{
 		if (sti(NCClients[wNetClientID].ShipGone)) { return false; }		// a deleted wreck
 	}
+	// s53: a ship of the sea of the coop host (Use = 0, not a bot below 32): the panel kept its empty data (a caravel, no name)
+	if (bNCCoopSea) { if (COOP_CliSlotLive(wNetClientID)) { return true; } }
 	if (NetClient_IsCLient(wNetClientID)) { return true; }
 	if (NetClient_IsBotID(wNetClientID))
 	{
@@ -1459,6 +1669,20 @@ void Net_SpyGlassShow(int wNetClientID)
 		nBoardingSkill = 5;
 		nGrapplingSkill = 5;
 		sCaptainName = "       ";
+		// s56: the fort of the coop sea as the host sees it (net\coop\CoopClient.c NetClient_CoopSpyFort)
+		if (CheckAttribute(chref, "CoopFort.Cap"))
+		{
+			sCaptainName = chref.CoopFort.Cap;
+			shipHull = sti(chref.CoopFort.Hull);
+			nFencingSkill = sti(chref.CoopFort.S0);
+			nCannonSkill = sti(chref.CoopFort.S1);
+			nAccuracySkill = sti(chref.CoopFort.S2);
+			nNavigationSkill = sti(chref.CoopFort.S3);
+			nBoardingSkill = sti(chref.CoopFort.S4);
+			nGrapplingSkill = sti(chref.CoopFort.S5);
+			shipCharge = sti(chref.CoopFort.Ch);
+			if (chref.CoopFort.Face != "") { sNetUserFaceTex = chref.CoopFort.Face; }
+		}
 	}
 	else
 	{
@@ -1543,10 +1767,73 @@ void Net_SpyGlassShow(int wNetClientID)
 		sCannonType = Net_SpyGlassCannonName(chref);
 
 		sNetUserFaceTex = Net_SpyGlassFacePath(chref);
+		// s54: a ship of the coop sea: its captain as the host sees him (net\coop\CoopHostSea.c CoopSea_SpyMsg)
+		if (CheckAttribute(chref, "CoopSpy.Cap"))
+		{
+			shipName = chref.CoopSpy.Ship;
+			sCaptainName = chref.CoopSpy.Cap;
+			nFencingSkill = sti(chref.CoopSpy.S0);
+			nCannonSkill = sti(chref.CoopSpy.S1);
+			nAccuracySkill = sti(chref.CoopSpy.S2);
+			nNavigationSkill = sti(chref.CoopSpy.S3);
+			nBoardingSkill = sti(chref.CoopSpy.S4);
+			nGrapplingSkill = sti(chref.CoopSpy.S5);
+			sCannonType = chref.CoopSpy.Cal;
+			shipCharge = sti(chref.CoopSpy.Ch);
+			shipCrew = sti(chref.CoopSpy.Crew);
+			if (sti(chref.CoopSpy.CMax) > 0)
+			{
+				shipCannons = sti(chref.CoopSpy.C);
+				shipMaxCannons = sti(chref.CoopSpy.CMax);
+			}
+			if (chref.CoopSpy.Face != "") { sNetUserFaceTex = chref.CoopSpy.Face; }
+		}
 	}
 
+	// COOP s51: at the sea of the coop host the spyglass of our officer shows what it shows in single player (SetSpyGlassData)
+	bool bSpyMush = true;
+	if (!bFort || NetClient_CoopSeaOn())		// s58: the fort of the coop sea too (the cheap spyglass showed the skills of its commander)
+	{
+		if (NetClient_CoopSpyOn())
+		{
+			string sCoopSpy = NetClient_CoopSpyId();
+			aref arCs;
+			if (sCoopSpy != "")
+			{
+				if (Items_FindItem(sCoopSpy, &arCs) >= 0)
+				{
+					if (!Net_SpyFlag(arCs, "ship_type")) { shipType = ""; }
+					if (!Net_SpyFlag(arCs, "ship_name")) { shipName = ""; }
+					if (!Net_SpyFlag(arCs, "hull")) { shipHull = -1; }
+					if (!Net_SpyFlag(arCs, "sail")) { shipSail = -1; }
+					if (!Net_SpyFlag(arCs, "crew")) { shipCrew = -1; }
+					if (!Net_SpyFlag(arCs, "speed")) { shipSpeed = -1.0; }
+					if (!Net_SpyFlag(arCs, "charge")) { shipCharge = -1; }
+					if (!Net_SpyFlag(arCs, "cannons")) { shipCannons = -1; shipMaxCannons = -1; }
+					if (!Net_SpyFlag(arCs, "cannontype")) { sCannonType = ""; }
+					if (!Net_SpyFlag(arCs, "mushketshot")) { bSpyMush = false; }
+					if (!Net_SpyFlag(arCs, "captain_skills"))
+					{
+						nFencingSkill = -1;
+						nCannonSkill = -1;
+						nAccuracySkill = -1;
+						nNavigationSkill = -1;
+						nBoardingSkill = -1;
+						nGrapplingSkill = -1;
+					}
+				}
+			}
+		}
+	}
+
+	// s61: on the coop sea the captain has it or not (the host tells it, as the spyglass of single player: CheckCharacterPerk)
+	if (NetClient_CoopSeaOn())
+	{
+		if (!CheckAttribute(chref, "CoopSpy.Mush")) { bSpyMush = false; }
+		else { if (sti(chref.CoopSpy.Mush) == 0) { bSpyMush = false; } }
+	}
 	// the same line as in the single player: caliber + musket volley (perk MusketsShoot, everybody has it, not the fort) + captain
-	if (bNetBoardPerkMusketsShoot && !bFort)
+	if (bNetBoardPerkMusketsShoot && !bFort && bSpyMush)
 	{
 		sCaptainName = sCannonType + "  Мушкетный залп   " + sCaptainName;
 	}
@@ -1573,12 +1860,12 @@ void Net_SpyGlassShow(int wNetClientID)
 	// COOP s27: the panel of the fort was sent again every frame (the timer and the event ReleaseTelescopeInfo of the engine) and
 	// started its show anew each time: only the icon was seen for a moment. It is sent now only when its data change (the distance
 	// in steps of 25 m); a ship comes from the engine (SetTelescopeInfo) as before.
-	if (bFort)
+	if (bFort || bSpyCoopShip)
 	{
 		// COOP s27: the panel of the engine is seen only while it has a target: the fort becomes its target (value 2, the patch of
 		// battle_interface.dll, _backup_s27\tools\patch_bi_s27.py), sent every time to keep it
 		SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, 2);
-		string sKey = "f" + shipName + "|" + shipHull + "|" + shipCrew + "|" + shipCannons + "|" + shipMaxCannons + "|" + makeint(fDistance / 25.0);
+		string sKey = "f" + wNetClientID + "|" + shipName + "|" + shipHull + "|" + shipCrew + "|" + shipCannons + "|" + shipMaxCannons + "|" + makeint(fDistance / 25.0);
 		if (sKey == sSpyShownKey) { return; }
 		sSpyShownKey = sKey;
 	}
@@ -1596,4 +1883,110 @@ void Net_SpyGlassShow(int wNetClientID)
 		sCaptainName, sNetUserFaceTex, shipClass);
 	SendMessage(&objISpyGlass, "lsffff", MSG_ISG_SET_SHIPICON, sTextureName, uvLeft, uvTop, uvRight, uvBottom);
 	SendMessage(&objISpyGlass, "ll", MSG_ISG_VISIBLE, true);
+}
+
+// ------------------------------------------------------------------------------------------------
+// COOP s50y: at the sea of the coop host the interface has the ship of the host (COOP_HOST_ID) as its main ship, or the own
+// ship of our officer (s50s); in a net game it is our own ship
+// ------------------------------------------------------------------------------------------------
+int NetBI_MainID()
+{
+	if (NetClient_CoopSeaOn()) { return NetClient_CoopBIShip(); }		// net\coop\CoopClient.c
+	return NetClient_GetThisClientID();
+}
+
+// our ship of the interface has changed (our own ship of 5b came / went): wOld is a ship like the others now
+void NetBI_CoopMain(int wOld)
+{
+	if (!IsEntity(&NetBInterface)) { return; }
+	NetBInterface.MainChrIndex = NetBI_MainID();
+	if (wOld >= 0 && wOld < NET_MAXCLIENTS)
+	{
+		SendMessage(&NetBInterface, "ll", BI_IN_DELETE_SHIP, wOld);
+		if (IsEntity(&NCClients[wOld])) { NetBI_CreateShipPrivate(wOld); }
+	}
+	NetBI_MainShipAgain();
+	Trace("COOP s50y: the main ship of the sea interface is " + NetBI_MainID() + " (was " + wOld + ")");
+}
+
+// the relations of the sea of the host (CoopSea_Rel: 0 his side, 1 an enemy, 2 the others)
+void NetBI_CoopCreateShip(int wID, ref rc)
+{
+	if (!CheckAttribute(rc, "Ship.Type")) { return; }
+	bool myShip = (wID == NetBI_MainID());
+	int iRel = 2;
+	if (CheckAttribute(rc, "CoopSeaRel")) { iRel = sti(rc.CoopSeaRel); }
+	int shipRelation = BI_RELATION_NEUTRAL;
+	int iColor = argb(255,128,128,128);
+	if (iRel == 0) { shipRelation = BI_RELATION_FRIEND; iColor = argb(255,0,255,0); }
+	if (iRel == 1) { shipRelation = BI_RELATION_ENEMY; iColor = argb(255,255,0,0); }
+	if (myShip) { shipRelation = BI_RELATION_FRIEND; iColor = argb(255,0,255,0); }
+	if (!myShip)
+	{
+		if (CheckAttribute(rc, "Dead")) { if (sti(rc.Dead)) { return; } }
+	}
+	ref shipRef = Net_GetShipByIndex(sti(rc.ship.type));
+	SendMessage(&NetBInterface, "llaalll", BI_IN_CREATE_SHIP, wID, rc, shipRef, myShip, shipRelation, iColor);
+}
+
+// the commands of an officer: the charge (the host changes it), the sails of his own ship
+void NetBI_CoopCommands()
+{
+	NetBInterface.Commands.Charge.enable	= true;
+	bool bCoopOwnC = NetClient_CoopOwnOn();
+	int iCoopPF = NetClient_CoopPerkFlags();
+	bool bCoopBoardC = false;
+	if (bCoopOwnC) { if (NetClient_BoardTarget >= 0) { bCoopBoardC = true; } }
+	NetBInterface.Commands.Speed.enable		= bCoopOwnC;
+	NetBInterface.Commands.Repair.enable	= false;
+	NetBInterface.Commands.Board.enable		= bCoopBoardC;		// s62: the boarding from our own ship
+	NetBInterface.Commands.Mine.enable		= false;
+	NetBInterface.Commands.Brander.enable	= false;
+	NetBInterface.Commands.Dump.enable		= false;
+	// s62: the active perks of single player of our own ship, ready on the host (net\coop\CoopHostSea.c CoopSea_PerkFlags)
+	bool bCoopP0 = false;
+	bool bCoopP1 = false;
+	bool bCoopP2 = false;
+	bool bCoopP3 = false;
+	if (bCoopOwnC)
+	{
+		bCoopP0 = NetClient_CoopPerkBit(iCoopPF, 0);
+		bCoopP1 = NetClient_CoopPerkBit(iCoopPF, 1);
+		bCoopP2 = NetClient_CoopPerkBit(iCoopPF, 2);
+		bCoopP3 = NetClient_CoopPerkBit(iCoopPF, 3);
+	}
+	NetBInterface.Commands.ImmediateReload.enable	= bCoopP0;
+	NetBInterface.Commands.Turn180.enable			= bCoopP1;
+	NetBInterface.Commands.LightRepair.enable		= bCoopP2;
+	NetBInterface.Commands.InstantRepair.enable		= bCoopP3;
+	NetBInterface.Commands.Cabin.enable		= !bCoopOwnC;		// s75: the ship of the host (no ship of our own)
+	// s63: the brander of our own ship (net\coop\CoopHostSea.c CoopEsc_OffBrander: the second order within 30 s blows it up)
+	bool bCoopP4 = false;
+	if (bCoopOwnC) { bCoopP4 = NetClient_CoopPerkBit(iCoopPF, 4); }
+	NetBInterface.Commands.Brander.enable	= bCoopP4;
+}
+
+// s59: the distance of the spyglass on the coop sea: from the camera to the place of the ship now (Ship.Pos, net.dll writes
+// it every frame; Ship.NewPos stays where the ship was made: the panel kept 582.3 m), or to the fort of the coop sea
+float Net_CoopSpyDistance(ref chref, bool bFort)
+{
+	if (!CheckAttribute(&NCDeckCamera, "Pos.x")) { return 0.0; }
+	float fX1 = stf(NCDeckCamera.Pos.x);
+	float fZ1 = stf(NCDeckCamera.Pos.z);
+	float fX2, fZ2;
+	if (bFort)
+	{
+		if (!CheckAttribute(chref, "SpyGlass.x")) { return 0.0; }
+		fX2 = stf(chref.SpyGlass.x);
+		fZ2 = stf(chref.SpyGlass.z);
+	}
+	else
+	{
+		if (!CheckAttribute(chref, "Ship.Pos.x")) { return 0.0; }
+		fX2 = stf(chref.Ship.Pos.x);
+		fZ2 = stf(chref.Ship.Pos.z);
+	}
+	float fDX = fX2 - fX1;
+	float fDZ = fZ2 - fZ1;
+	return stf(FloatToString(sqrt(fDX * fDX + fDZ * fDZ), 1));
 }

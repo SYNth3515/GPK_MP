@@ -105,6 +105,7 @@ void Cabin_Start()
 	boarding_adr[0].group = mchr.location.group;
 	boarding_adr[0].locator = mchr.location.locator;
 	
+	ShipWalk_Prepare();		// COOP s75: the ladder of the hold to the deck, the sailors there
 	//Стартуем
 	LAi_boarding_process = false;
 	Cabin_LoadLocation(deckID);
@@ -215,6 +216,7 @@ void Return2SeaClearNPC()
     	DeleteQuestAttribute("SetNPCInShipDeck");
     	DeleteQuestAttribute("SetNPCInShipCabin");
     	DeleteQuestAttribute("SetNPCInShipCampus");
+    	ShipWalk_Clear();		// COOP s75: the sailors of the deck
 	}
 	DeleteAttribute(pchar, "GenQuest.CaptainId");
 }

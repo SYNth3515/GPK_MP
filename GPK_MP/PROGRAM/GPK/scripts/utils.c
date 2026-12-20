@@ -892,6 +892,7 @@ void EmptyAllFantomCharacter()
 	int cn = -1;
 	for (int i=GlobalCharacters; i<MAX_CHARACTERS; i++)
 	{
+		if (CheckAttribute(&characters[i], "CoopOfficer")) { continue; }		// COOP s63: the officer of a coop player is never wiped
 		// отдельный код зачистки boal -->
 		if (LAi_IsDead(&characters[i]) && !CheckAttribute(&characters[i], "RebirthPhantom"))
 		{

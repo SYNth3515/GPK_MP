@@ -395,7 +395,7 @@ void ShowItemInfo()
 		XI_WindowDisable("QTY_WINDOW", false);
 		XI_WindowShow("QTY_WINDOW", true);
 		bShowChangeWin = true;
-		if (GetRemovable(refCharacter))
+		if (CoopRmv_cannons(refCharacter))
 		{
 		    SetSelectable("QTY_OK_BUTTON", true);
 		}
@@ -639,7 +639,7 @@ void TransactionOK()
 	    EndTooltip();
 	    return;
 	}
-    if (!GetRemovable(refCharacter)) return;
+    if (!CoopRmv_cannons(refCharacter)) return;
     
  	if (BuyOrSell == 1) // BUY
 	{
@@ -649,10 +649,10 @@ void TransactionOK()
 		}
 		else
 		{
-   			RemoveCharacterGoods(refShipChar, iCurGoodsIdx, nTradeQuantity);
+   			CoopRemG_cannons(refShipChar, iCurGoodsIdx, nTradeQuantity);
 		}
 
-		AddCharacterGoods(refCharacter, iCurGoodsIdx, nTradeQuantity);
+		CoopAddG_cannons(refCharacter, iCurGoodsIdx, nTradeQuantity);
 		moneyback = makeint(iShipPrice*stf(GameInterface.qty_edit.str) / iUnits + 0.5);
 		pchar.money = sti(pchar.money)  - moneyback;
 		Statistic_AddValue(Pchar, "Money_spend", moneyback);
@@ -669,10 +669,10 @@ void TransactionOK()
 		}
 		else
 		{
-   			AddCharacterGoods(refShipChar, iCurGoodsIdx, nTradeQuantity);
+   			CoopAddG_cannons(refShipChar, iCurGoodsIdx, nTradeQuantity);
 		}
 
-		RemoveCharacterGoods(refCharacter, iCurGoodsIdx, nTradeQuantity);
+		CoopRemG_cannons(refCharacter, iCurGoodsIdx, nTradeQuantity);
 		moneyback = makeint(iStorePrice*stf(GameInterface.qty_edit.str) / iUnits + 0.5);
   		pchar.money = sti(pchar.money)  + moneyback;
 		Statistic_AddValue(Pchar, "Money_get", moneyback);
@@ -789,7 +789,7 @@ void ChangeQTY_EDIT()
 
 void REMOVE_ALL_BUTTON()  // продать все
 {
-    if (!GetRemovable(refCharacter)) return;
+    if (!CoopRmv_cannons(refCharacter)) return;
 	if (!bShowChangeWin)
 	{
 	    ShowItemInfo();
@@ -802,7 +802,7 @@ void REMOVE_ALL_BUTTON()  // продать все
 
 void ADD_ALL_BUTTON()  // купить все
 {
-    if (!GetRemovable(refCharacter)) return;
+    if (!CoopRmv_cannons(refCharacter)) return;
 	if (!bShowChangeWin)
 	{
 	    ShowItemInfo();
@@ -815,7 +815,7 @@ void ADD_ALL_BUTTON()  // купить все
 
 void REMOVE_BUTTON()  // продать
 {
-    if (!GetRemovable(refCharacter)) return;
+    if (!CoopRmv_cannons(refCharacter)) return;
 	if (!bShowChangeWin) return;
 	if (BuyOrSell == 0)
     {
@@ -838,7 +838,7 @@ void REMOVE_BUTTON()  // продать
 
 void ADD_BUTTON()  // купить
 {
-    if (!GetRemovable(refCharacter)) return;
+    if (!CoopRmv_cannons(refCharacter)) return;
 	if (!bShowChangeWin) return;
 	if (BuyOrSell == 0)
     {
@@ -857,4 +857,36 @@ void ADD_BUTTON()  // купить
 		BuyOrSell = 0;
 	}
 	ChangeQTY_EDIT();
+}
+
+// COOP s58: the officer of a coop player is NonRemovable (the leadership of the host), his ship is a removable one here
+bool CoopRmv_cannons(ref _rRmv)
+{
+	if (CheckAttribute(_rRmv, "CoopOfficer")) { return true; }
+	return GetRemovable(_rRmv);
+}
+
+// COOP s59: AddCharacterGoods / RemoveCharacterGoods (characters\characterUtilite.c) load only the removable companions of the
+// character: the ship of a coop officer (NonRemovable) got nothing and the money was gone. His own hold takes them here.
+int CoopAddG_cannons(ref _rG, int _gG, int _qG)
+{
+	if (!CheckAttribute(_rG, "CoopOfficer")) { return AddCharacterGoods(_rG, _gG, _qG); }
+	string sGG = Goods[_gG].name;
+	int iFG = GetGoodQuantityByWeight(_gG, GetCargoFreeSpace(_rG));
+	if (iFG < 0) { iFG = 0; }
+	if (iFG > _qG) { iFG = _qG; }
+	int iHaveG = 0;
+	if (CheckAttribute(_rG, "Ship.Cargo.Goods." + sGG)) { iHaveG = sti(_rG.Ship.Cargo.Goods.(sGG)); }
+	_rG.Ship.Cargo.Goods.(sGG) = iHaveG + iFG;
+	RecalculateCargoLoad(_rG);
+	if (iFG < _qG) { return false; }
+	return true;
+}
+
+int CoopRemG_cannons(ref _rG, int _gG, int _qG)
+{
+	if (!CheckAttribute(_rG, "CoopOfficer")) { return RemoveCharacterGoods(_rG, _gG, _qG); }
+	string sGG = Goods[_gG].name;
+	if (!CheckAttribute(_rG, "Ship.Cargo.Goods." + sGG)) { return false; }
+	return RemoveCharacterGoodsSelf(_rG, _gG, _qG);
 }

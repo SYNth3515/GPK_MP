@@ -273,7 +273,7 @@ string GetCurControlGroup()
 
 	if( sti(InterfaceStates.Launched) == true ) return "MainInterface";
 
-	if( DialogRun ) return "DialogControls";
+	if( DialogRun ) { if (!Dialog_CoopHostFree("ChrForward")) return "DialogControls"; }		// COOP s78: a player talks in the name of the host: the host walks on (the dialog froze his land keys)
 
 	if(IsEntity(&worldMap))
 	{

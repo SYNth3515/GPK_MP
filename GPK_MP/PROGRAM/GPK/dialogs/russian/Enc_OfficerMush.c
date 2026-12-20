@@ -205,11 +205,114 @@ void ProcessDialogEvent()
 		//<-- плохиш-пират
 
 		//--> приказы
+		// COOP s75: dice / cards with an officer (the cabin, the wardroom, our deck, a tavern): he plays with the purse of a tavern
+		// guest, his own money waits (GPK\ShipWalk.c ShipWalk_OnGameEnd / the node "hired" puts it back)
+		case "SWG_Game":
+			if (!CheckAttribute(NPChar, "SWPurse") || CheckNPCQuestDate(NPChar, "SWPurse_date"))
+			{
+				SetNPCQuestDate(NPChar, "SWPurse_date");
+				NPChar.SWPurse = 300 + rand(30) * 50;
+			}
+			if (sti(NPChar.SWPurse) < 300)
+			{
+				dialog.text = "Я сегодня уже своё проиграл, капитан. Завтра - с удовольствием.";
+				link.l1 = "Ладно.";
+				link.l1.go = "SWG_exit";
+				break;
+			}
+			dialog.text = "Сыграть? Отчего ж не сыграть, капитан. Во что?";
+			link.l1 = "В кости, по 50 за кубик.";
+			link.l1.go = "SWG_Dice_50";
+			link.l2 = "В кости, по 200 за кубик.";
+			link.l2.go = "SWG_Dice_200";
+			link.l3 = "В карты, по 100.";
+			link.l3.go = "SWG_Cards_100";
+			link.l4 = "В карты, по 500.";
+			link.l4.go = "SWG_Cards_500";
+			link.l5 = "Передумал" + GetSexPhrase("", "а") + ".";
+			link.l5.go = "SWG_exit";
+		break;
+
+		case "SWG_exit":
+			NPChar.Dialog.CurrentNode = "hired";
+			DialogExit();
+		break;
+
+		case "SWG_Dice_50":
+			pchar.GenQuest.Dice.iRate = 50;
+			NPChar.SWGame = "dice";
+			dialog.text = "По 50 за кубик? Идёт.";
+			link.l1 = "Бросаем!";
+			link.l1.go = "SWG_Check";
+		break;
+
+		case "SWG_Dice_200":
+			pchar.GenQuest.Dice.iRate = 200;
+			NPChar.SWGame = "dice";
+			dialog.text = "По 200 за кубик? Рискованно... Ладно!";
+			link.l1 = "Бросаем!";
+			link.l1.go = "SWG_Check";
+		break;
+
+		case "SWG_Cards_100":
+			pchar.GenQuest.Cards.iRate = 100;
+			NPChar.SWGame = "cards";
+			dialog.text = "По сотне? Годится.";
+			link.l1 = "Сдавай!";
+			link.l1.go = "SWG_Check";
+		break;
+
+		case "SWG_Cards_500":
+			pchar.GenQuest.Cards.iRate = 500;
+			NPChar.SWGame = "cards";
+			dialog.text = "По пятьсот? Ну, капитан, держитесь!";
+			link.l1 = "Сдавай!";
+			link.l1.go = "SWG_Check";
+		break;
+
+		case "SWG_Check":
+			if (NPChar.SWGame == "dice")
+			{
+				if (!CheckDiceGameSmallRate()) { dialog.text = "С вами в кости, капитан? Нет уж, о вашей удаче легенды ходят."; link.l1 = "Как знаешь."; link.l1.go = "SWG_exit"; break; }
+				if (sti(pchar.Money) < sti(pchar.GenQuest.Dice.iRate) * 6) { dialog.text = "Капитан, а играть-то на что будете?"; link.l1 = "И правда."; link.l1.go = "SWG_exit"; break; }
+				if (sti(NPChar.SWPurse) < sti(pchar.GenQuest.Dice.iRate) * 6) { dialog.text = "Это мне не по карману, капитан. Давайте поменьше."; link.l1 = "Хорошо."; link.l1.go = "SWG_Game"; break; }
+				pchar.GenQuest.Dice.npcharIdx = NPChar.index;
+				pchar.GenQuest.Dice.SitType = false;
+			}
+			else
+			{
+				if (!CheckCardsGameSmallRate()) { dialog.text = "С вами в карты? Говорят, вы шулер, капитан."; link.l1 = "Враньё."; link.l1.go = "SWG_exit"; break; }
+				if (sti(pchar.Money) < sti(pchar.GenQuest.Cards.iRate) * 3) { dialog.text = "Капитан, а играть-то на что будете?"; link.l1 = "И правда."; link.l1.go = "SWG_exit"; break; }
+				if (sti(NPChar.SWPurse) < sti(pchar.GenQuest.Cards.iRate) * 3) { dialog.text = "Это мне не по карману, капитан. Давайте поменьше."; link.l1 = "Хорошо."; link.l1.go = "SWG_Game"; break; }
+				pchar.GenQuest.Cards.npcharIdx = NPChar.index;
+				pchar.GenQuest.Cards.SitType = false;
+			}
+			NPChar.Dialog.CurrentNode = "hired";
+			if (!CheckAttribute(NPChar, "SWMoneyBak"))
+			{
+				NPChar.SWMoneyBak = 0;
+				if (CheckAttribute(NPChar, "Money")) { NPChar.SWMoneyBak = sti(NPChar.Money); }
+				NPChar.Money = sti(NPChar.SWPurse);
+			}
+			SetEventHandler("ShipWalk_GameEnd", "ShipWalk_OnGameEnd", 0);
+			DialogExit();
+			if (NPChar.SWGame == "dice") { LaunchDiceGame(); }
+			else { LaunchCardsGame(); }
+		break;
+
         case "hired":
+			if (CheckAttribute(NPChar, "SWMoneyBak")) { NPChar.SWPurse = sti(NPChar.Money); NPChar.Money = sti(NPChar.SWMoneyBak); DeleteAttribute(NPChar, "SWMoneyBak"); }		// COOP s75
 			NextDiag.TempNode = "Hired";
 			dialog.text = "Какие будут распоряжения?";
 			link.l2 = "Ты уволен. Я обойдусь без твоих услуг!";
 			link.l2.go = "AsYouWish";
+			// COOP s75: a game with the officer (the cabin, the wardroom, our deck, a tavern)
+			NPChar.SWGok = 0;
+			if (pchar.location == Get_My_Cabin()) { NPChar.SWGok = 1; }
+			if (pchar.location == "My_Campus") { NPChar.SWGok = 1; }
+			if (findSubStr(pchar.location, "Deck_Near_Ship_", 0) == 0) { NPChar.SWGok = 1; }
+			if (IsEntity(loadedLocation)) { if (CheckAttribute(loadedLocation, "type")) { if (loadedLocation.type == "tavern") { NPChar.SWGok = 1; } } }
+			if (sti(NPChar.SWGok) == 1 && iDlgCoopW < 0) { Link.l12 = "Сыграем в кости или в карты?"; Link.l12.go = "SWG_Game"; }
             Link.l5 = "Слушай мой приказ!";
             Link.l5.go = "stay_follow";
 			Link.l3 = "Я хочу, чтобы ты держался на определенном расстоянии от цели.";

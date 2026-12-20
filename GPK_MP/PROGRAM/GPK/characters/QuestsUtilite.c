@@ -1369,7 +1369,7 @@ void SortItems(ref NPChar)
         attr = GetAttributeValue(curItem);
         if (attr != "") //патенты клинит
         {
-        	NPChar.Items.(attr) = sti(rObj.Items.(attr));
+        	if (CheckAttribute(rObj, "Items." + attr)) { NPChar.Items.(attr) = sti(rObj.Items.(attr)); }	// COOP s62: an equipped item that is not in the items
         }
     }
     // неоптимальная сортировка по индексу itm.SortIndex

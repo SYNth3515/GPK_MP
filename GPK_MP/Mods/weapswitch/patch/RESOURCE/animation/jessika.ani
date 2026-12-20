@@ -1,0 +1,15 @@
+; mod "weapswitch": the musket from the back and back
+[wsw_reach]
+start_time = 5185
+end_time = 5198
+speed = 1.0
+loop = false
+type = normal
+data = "Blend time", "0.12"
+[wsw_release]
+start_time = 5199
+end_time = 5212
+speed = 1.0
+loop = false
+type = normal
+data = "Blend time", "0.12"

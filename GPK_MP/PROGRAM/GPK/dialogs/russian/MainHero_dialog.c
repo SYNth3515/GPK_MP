@@ -381,7 +381,13 @@ void ProcessDialogEvent()
 			for (i = 1; i < GetCompanionQuantity(PChar); i++)
 			{
 				chr = GetCharacter(GetCompanionIndex(PChar, i));
-				if (!CheckAttribute(chr, "Tasks.Clone") && sti(chr.Payment) == true)
+				bool bCabOk = false;		// COOP s78: the officer of a coop player too (offline: not in the location)
+				if (!CheckAttribute(chr, "Tasks.Clone"))
+				{
+					if (CheckAttribute(chr, "Payment")) { if (sti(chr.Payment) == true) { bCabOk = true; } }
+					if (findsubstr(chr.id, "CoopOff_", 0) == 0) { if (!IsEntity(chr)) { bCabOk = true; } }
+				}
+				if (bCabOk)
 				{
 					sAttr = "l" + i;
 					rShip = GetRealShip(sti(chr.Ship.Type));

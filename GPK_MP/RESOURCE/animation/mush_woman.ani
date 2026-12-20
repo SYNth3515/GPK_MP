@@ -142,49 +142,60 @@ data = "Turn speed", "5.5"
 	event = "Resact", 156, normal
 
 ;FEINTS
+; COOP s50m: the feint of the musket in the net game (Ctrl + MMB): the butt goes forward and back, no blow. It was the
+; blow of the butt itself and there was no counter blow: a blow into it froze the hero. A blow into it is answered by
+; attack_feintc (net\Land.c NetLand_HeroCounter). The single player keeps mushketer.ani
 	[attack_feint_1]
-	type = normal
+	type = pingpong
 	start_time = 139
-	end_time = 160
-	speed = 2.0
+	end_time = 148
+	speed = 1.7
 	loop = false
 	data = "Blend time", "0.2"		; sec
-	data = "Dist", "2.3"	; m
-	data = "Ang", "20"	; grd
-		
-	event = "Attack", 151, normal			;slash
-	event = "SndAlliace_attack_thrust1", 144, normal
-	event = "Resact", 156, normal	
+
+	event = "Feint start", 140, normal
+	event = "Feint end", 147, normal
+	event = "SndAlliace_attack_parry", 139, normal
 
 	[attack_feint_2]
-	type = normal
+	type = pingpong
 	start_time = 139
-	end_time = 160
-	speed = 2.0
+	end_time = 148
+	speed = 1.7
 	loop = false
 	data = "Blend time", "0.2"		; sec
-	data = "Dist", "2.3"	; m
-	data = "Ang", "20"	; grd
-		
-	event = "Attack", 151, normal			;slash
-	event = "SndAlliace_attack_thrust1", 144, normal
-	event = "Resact", 156, normal	
+
+	event = "Feint start", 140, normal
+	event = "Feint end", 147, normal
+	event = "SndAlliace_attack_parry", 139, normal
 
 	[attack_feint_3]
-	type = normal
+	type = pingpong
 	start_time = 139
-	end_time = 160
-	speed = 2.0
+	end_time = 148
+	speed = 1.7
 	loop = false
 	data = "Blend time", "0.2"		; sec
-	data = "Dist", "2.3"	; m
-	data = "Ang", "20"	; grd
-		
-	event = "Attack", 151, normal			;slash
-	event = "SndAlliace_attack_thrust1", 144, normal
-	event = "Resact", 156, normal	
+
+	event = "Feint start", 140, normal
+	event = "Feint end", 147, normal
+	event = "SndAlliace_attack_parry", 139, normal
 
 	[attack_feint_4]
+	type = pingpong
+	start_time = 139
+	end_time = 148
+	speed = 1.7
+	loop = false
+	data = "Blend time", "0.2"		; sec
+
+	event = "Feint start", 140, normal
+	event = "Feint end", 147, normal
+	event = "SndAlliace_attack_parry", 139, normal
+
+;FEINT SUCCESSFUL
+; COOP s50m: the counter blow of the musket after a blow into its feint: the blow of the butt
+	[attack_feintc_1]
 	type = normal
 	start_time = 139
 	end_time = 160
@@ -193,21 +204,108 @@ data = "Turn speed", "5.5"
 	data = "Blend time", "0.2"		; sec
 	data = "Dist", "2.3"	; m
 	data = "Ang", "20"	; grd
-		
+
 	event = "Attack", 151, normal			;slash
 	event = "SndAlliace_attack_thrust1", 144, normal
-	event = "Resact", 156, normal	
-	
-			
+	event = "Resact", 156, normal
+
+	[attack_feintc_2]
+	type = normal
+	start_time = 139
+	end_time = 160
+	speed = 2.0
+	loop = false
+	data = "Blend time", "0.2"		; sec
+	data = "Dist", "2.3"	; m
+	data = "Ang", "20"	; grd
+
+	event = "Attack", 151, normal			;slash
+	event = "SndAlliace_attack_thrust1", 144, normal
+	event = "Resact", 156, normal
+
+	[attack_feintc_3]
+	type = normal
+	start_time = 139
+	end_time = 160
+	speed = 2.0
+	loop = false
+	data = "Blend time", "0.2"		; sec
+	data = "Dist", "2.3"	; m
+	data = "Ang", "20"	; grd
+
+	event = "Attack", 151, normal			;slash
+	event = "SndAlliace_attack_thrust1", 144, normal
+	event = "Resact", 156, normal
+
+	[attack_feintc_4]
+	type = normal
+	start_time = 139
+	end_time = 160
+	speed = 2.0
+	loop = false
+	data = "Blend time", "0.2"		; sec
+	data = "Dist", "2.3"	; m
+	data = "Ang", "20"	; grd
+
+	event = "Attack", 151, normal			;slash
+	event = "SndAlliace_attack_thrust1", 144, normal
+	event = "Resact", 156, normal
+
+
 ;PARRY 
-	;[parry_1]
-	;type = normal
-	;start_time = 1
-	;end_time = 33
-	;speed = 0.15
-	;loop = true
-	;data = "Blend time", "0.2"		; sec
-	;event = "Resact", 6840, normal	
+; COOP s49z: the dodge (Shift + RMB) of the musket in the net game
+	[parry_1]
+	type = normal
+	start_time = 36
+	end_time = 48
+	speed = 1.1
+	loop = false
+	data = "Blend time", "0.2"		; sec
+
+	event = "Parry start", 38, normal
+	event = "Parry end", 45, normal
+	event = "Resact", 46, normal
+	event = "SndAlliace_attack_parry", 36, normal
+
+	[parry_2]
+	type = normal
+	start_time = 36
+	end_time = 48
+	speed = 1.1
+	loop = false
+	data = "Blend time", "0.2"		; sec
+
+	event = "Parry start", 38, normal
+	event = "Parry end", 45, normal
+	event = "Resact", 46, normal
+	event = "SndAlliace_attack_parry", 36, normal
+
+	[parry_3]
+	type = normal
+	start_time = 36
+	end_time = 48
+	speed = 1.1
+	loop = false
+	data = "Blend time", "0.2"		; sec
+
+	event = "Parry start", 38, normal
+	event = "Parry end", 45, normal
+	event = "Resact", 46, normal
+	event = "SndAlliace_attack_parry", 36, normal
+
+	[parry_4]
+	type = normal
+	start_time = 36
+	end_time = 48
+	speed = 1.1
+	loop = false
+	data = "Blend time", "0.2"		; sec
+
+	event = "Parry start", 38, normal
+	event = "Parry end", 45, normal
+	event = "Resact", 46, normal
+	event = "SndAlliace_attack_parry", 36, normal
+
 				
 		
 ;มหฮส

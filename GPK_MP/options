@@ -168,8 +168,8 @@ controls.fightmodecontrols.ChrAttackChoseBase=vk_shift
 controls.fightmodecontrols.ChrAttackChoseBase.state=0
 controls.fightmodecontrols.ChrFightMode=key_e
 controls.fightmodecontrols.ChrFightMode.state=0
-controls.fightmodecontrols.ChrFire=key_q
-controls.fightmodecontrols.ChrFire.state=0
+controls.fightmodecontrols.chrfire=key_q
+controls.fightmodecontrols.chrfire.state=0
 controls.fightmodecontrols.LICommandsActivate=vk_return
 controls.fightmodecontrols.LICommandsActivate.state=0
 controls.fightmodecontrols.BIFastCommand=vk_space
@@ -206,4 +206,17 @@ controls.worldmapcontrols.BIFastCommand=vk_space
 controls.worldmapcontrols.BIFastCommand.state=0
 mouse.x_sensitivity=0.5000000
 mouse.y_sensitivity=0.5000000
-gloweffect=50.0000000
+gloweffect=50.0000000ð}
+startgameparam.playerprofile=Player1
+startgameparam.mod_skill_enemy_rate=5
+startgameparam.bhardcoregame=0
+startgameparam.brechargepistolonline=0
+startgameparam.iencountersrate=3
+startgameparam.iarcadesails=1
+startgameparam.herotype=Adventurer
+startgameparam.nation=1
+startgameparam.curheronum=2
+ÏÃÃ
+}-†Þ=g
+}-†Þ=g Ÿ9Ùpz…”roLastF%ý…j·[òF>s£ 3áanÓ2÷!PLa¬ÁÓw~en_16 {ÍGsx@ ÃÒDK t‚³:Æ”“M_ìÕ™Ô¢® ä[fÒr/·[}¤1Ýez÷Ÿ½ÌÐfÝè}~6 {Ìàðê•ºð/Ñ2[o“zÙšaXe8áÙ‡øy'{Ôw<2†gãÖhðãó}ò¬øPzeg»Z1:h)a~4,3740,ðnˆ¢Ë„6v^v9)g*¡qÕ³±gheroTypÙòœþQÉZ±÷£jò“^|-Ëhir4‡eìb–_fþÿÎž=i
+ò¬øPzeg»Z1:h)a~4,3740,ðnˆ¢Ë„6v^v9)g*¡qÕ³±gheroTypÙòœþQÉZ±÷£jò“^|-Ëhir4‡eìb–_fþÿÎž=iã$zôohhP"¶Ö;FBk~}(‰ïP›Ú1 <bî¯_17 {Ñ!VñüÃW&ûx—9½åê ~ameGen_ggÝU¹?#¹L7[‘2ã~ÀdÐ»êÔHñXEi~÷êÐïXÐ¬ÿyl¯stNameD»zîÍÈ

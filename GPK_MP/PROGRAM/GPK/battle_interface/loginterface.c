@@ -290,6 +290,7 @@ void BI_FastCommand()
 	if (bNetClientConnected)
 	{
 		if (FComName == "Board") { NetClient_RequestBoarding(); }
+		if (FComName == "CoopRevive") { NetLand_CoopRevKey(); }		// COOP s50k: the icon of the potion: a dead friend of the coop gets up
 		return;
 	}
 

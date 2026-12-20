@@ -611,7 +611,7 @@ void OnShipScrollChange()
 	
 		SetNodeUsing("MAIN_CHARACTER_PICTURE2", true);
 		SendMessage(&GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"CAPTAN_BUTTON",0, "#"+XI_ConvertString("Remove Captain"));
-		if (GetRemovable(xi_refCharacter))
+		if (CoopRmv_transfer_main(xi_refCharacter))
 		{ // обмен с квестовыми
 		    if (GetShipRemovable(xi_refCharacter))
 		    {
@@ -688,7 +688,7 @@ void ShowShipFoodInfo(ref chr)
 	// еда <--
 	SetFormatedText("MONEY_SHIP", "");
 	
-	if (GetRemovable(chr) && isCompanion(chr)) // считаем только своих, а то вских сопровождаемых кормить!!!
+	if (CoopRmv_transfer_main(chr) && isCompanion(chr)) // считаем только своих, а то вских сопровождаемых кормить!!!
 	{
 	    // для каждого корабля учитываем класс и считаем отдельно
 	    SetFormatedText("MONEY_SHIP", "Содержание корабля: " + NewStr() + FindRussianMoneyString(GetSalaryForShip(chr)));
@@ -1181,7 +1181,9 @@ void ShipChangeCaptan()
 		else
 		{
 			/// проверка мин команд
-			if ((GetCrewQuantity(xi_refCharacter) + GetCrewQuantity(pchar)) < (GetMinCrewQuantity(xi_refCharacter) + GetMinCrewQuantity(pchar)))
+			int iCoopCrewNeed = (GetMinCrewQuantity(xi_refCharacter) + GetMinCrewQuantity(pchar)) - (GetCrewQuantity(xi_refCharacter) + GetCrewQuantity(pchar));
+			if (CheckAttribute(&InterfaceStates, "CoopActive")) { iCoopCrewNeed = 0; }		// COOP s64: no minimum crews in a coop game
+			if (iCoopCrewNeed > 0)
 			{
 				SetFormatedText("REMOVE_WINDOW_CAPTION", XI_ConvertString("Capture Ship"));
 				SetFormatedText("REMOVE_WINDOW_TEXT", "Необходимо наличие матросов на минимальные команды для обоих кораблей.\n Назначение капитана невозможно.");
@@ -1517,7 +1519,7 @@ void FillPassengerScroll()
 		if (_curCharIdx!=-1)
 		{
 			ok = CheckAttribute(&characters[_curCharIdx], "prisoned") && sti(characters[_curCharIdx].prisoned) == true;
-			if (!ok && GetRemovable(&characters[_curCharIdx]))
+			if (!ok && CoopRmv_transfer_main(&characters[_curCharIdx]))
 			{
 				GameInterface.PASSENGERSLIST.(attributeName).character = _curCharIdx;
 				GameInterface.PASSENGERSLIST.(attributeName).img1 = GetFacePicName(GetCharacter(_curCharIdx));
@@ -1604,7 +1606,7 @@ void SetGoodsArrows()
     int  iLine;
 	if (CurTable == "TABLE_LIST")
 	{
-	    if (GetRemovable(xi_refCharacter) && CheckAttribute(&GameInterface, CurTable + "." + CurRow + ".index")) // с купцами нельзя
+	    if (CoopRmv_transfer_main(xi_refCharacter) && CheckAttribute(&GameInterface, CurTable + "." + CurRow + ".index")) // с купцами нельзя
 	    {
 			idx = sti(GameInterface.(CurTable).(CurRow).index);
 		    iLine = iSelected - 1 - sti(GameInterface.TABLE_LIST.top);
@@ -1638,7 +1640,7 @@ void TakeGoods(int inc)
 	int  idx;
 	int  qty; 
 	
-	if (!GetRemovable(xi_refCharacter)) return; // с купцами нельзя
+	if (!CoopRmv_transfer_main(xi_refCharacter)) return; // с купцами нельзя
 	
 	if (CurTable == "TABLE_LIST")
 	{
@@ -1664,7 +1666,7 @@ void GiveGoods(int inc)
 	int  idx;
 	int  qty; 
 	
-	if (!GetRemovable(xi_refCharacter)) return; // с купцами нельзя
+	if (!CoopRmv_transfer_main(xi_refCharacter)) return; // с купцами нельзя
 	
 	if (CurTable == "TABLE_LIST")
 	{
@@ -2304,4 +2306,11 @@ string GetOfficerPosition(string sCharacter)
 	}
 
 	return XI_ConvertString("passengership");
+}
+
+// COOP s58: the officer of a coop player is NonRemovable (the leadership of the host), his ship is a removable one here
+bool CoopRmv_transfer_main(ref _rRmv)
+{
+	if (CheckAttribute(_rRmv, "CoopOfficer")) { return true; }
+	return GetRemovable(_rRmv);
 }

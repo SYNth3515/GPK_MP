@@ -568,6 +568,7 @@ void LAi_SetResultOfDeath(ref attack, ref enemy, bool isSetBalde)
 {
     if (sti(attack.index) == GetMainCharacterIndex())
     {
+		NetClient_CoopSoloKill(enemy, isSetBalde, 255);		// COOP s73: an own location of the coop: the host takes the death too
 		if (GetRelation2BaseNation(sti(enemy.nation)) == RELATION_ENEMY)
 		{
 			if (!isSetBalde)
@@ -952,7 +953,8 @@ bool LAi_ChrAttackAction()
 	string attackType = GetEventData();
 	float curEnergy = Lai_CharacterGetEnergy(attack);
 	float needEnergy = LAi_CalcUseEnergyForBlade(attack, attackType);
-	if(curEnergy >= needEnergy && !NetLand_StunGate(attack))		// COOP: a hit reaction / a dodge of the land duel is not broken by a swing
+	// COOP: a hit reaction / a dodge of the land duel is not broken by a swing; s49y: Shift + RMB is the dodge, not a force swing
+	if(curEnergy >= needEnergy && !NetLand_StunGate(attack) && !NetLand_ParryGate(attack, attackType))
 	{
 		npc_return_tmpb = true;
 		NetLand_AttackStart(attack, attackType);		// COOP: land duel (net\Land.c): the swing begins, the others see it now

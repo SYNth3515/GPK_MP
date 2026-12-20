@@ -17,10 +17,17 @@ void NetClient_OnNetMessage()
 		NMDelete(iSMsg);
 
 		// skip duplicated packets
-		if (iPacketIndex <= sti(NetClient.ClientLastPacketIndex)) { return; }	// check for 32767 << 1
+		// COOP s87: the number of a guaranteed packet is a word: after its wrap every new packet was "old" and dropped (the blows of
+		// the NPC, the death of the host in a long game): old = the same or up to 16384 behind
+		int iPkD = iPacketIndex - sti(NetClient.ClientLastPacketIndex);
+		if (iPkD == 0) { return; }
+		if (iPkD < 0 && iPkD > -16384) { return; }
+		if (iPkD <= -16384) { Trace("COOP s87: the numbers of the guaranteed packets start again: " + NetClient.ClientLastPacketIndex + " -> " + iPacketIndex); }
 
 		NetClient.ClientLastPacketIndex = iPacketIndex;
 	}
+
+	if (bNCCoop) { iNCCoopLastRecv = Net_GetTickCount(); }		// COOP s49g: the watch of a lost coop host (net\coop\CoopClient.c)
 
 	while (NMNotEmpty(iMsg))
 	{
@@ -48,6 +55,7 @@ void NetClient_OnNetMessage()
 			case NC_GAMEINFO:		NetClient_OnGameInfo(iMsg);						break;
 			case NC_COMMAND:		NetClient_OnCommand(iMsg);						break;
 			case NC_LAND:			NetClient_OnLand(iMsg);							break;	// COOP: land duel (Land.c)
+			case NC_COOP:			NetClient_OnCoop(iMsg);							break;	// COOP s49b: Кооп: Офицеры (net\coop\CoopClient.c)
 		}
 	}
 }

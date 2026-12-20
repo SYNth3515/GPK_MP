@@ -8,7 +8,7 @@ bool bNetLobbyChatActive = false;
 // COOP: full chat history for the Y window. NCSay forgets a line after NCSay.Time seconds, so every line
 // (players, system lines, game messages) is also stored here. Cleared on connect (NetClient_CreateChatEnvironment).
 object NCChatHist;
-int iNetChatHistMax = 300;	// how many lines are kept, the oldest ones are dropped
+int iNetChatHistMax = 1000;	// how many lines are kept, the oldest ones are dropped
 int iNetChatHistPage = 16;	// how many lines the Y window shows at once
 
 void NetClient_ChatHistoryClear()
@@ -75,10 +75,42 @@ void NetClient_CreateChatEnvironment()
 	LayerAddObject("net_realize", &NCSay, 65535);
 
 	NCSay.FontScale = 1.0;
-	NCSay.StartY = 0.93;
+	NCSay.StartY = 0.77;		// COOP s78: above the dialog window; s79: above its name plate (0.785)
 	NCSay.ChatLines = 11;
+	NetClient_ChatSizeApply();		// COOP s49g: "/size N" of the chat (net\interfaces\ChatString.c)
 
 	SetEventHandler("Control Activation", "NetClient_ChatControlActivation", 0);
+}
+
+// COOP s49g: the size of the chat, "/size N" (net\interfaces\ChatString.c), kept in SAVE\NetSaves\ChatSize.nsv
+void NetClient_ChatSizeApply()
+{
+	int iN = 1;
+	if (CheckAttribute(&InterfaceStates, "ChatStep")) { iN = sti(InterfaceStates.ChatStep); }
+	else
+	{
+		object oCs;
+		Net_LoadFile(false, &oCs, "ChatSize.nsv");
+		if (CheckAttribute(&oCs, "Step")) { iN = sti(oCs.Step); }
+		else
+		{
+			iN = 2;		// s49k: no size chosen yet: /size 2 (x1.5)
+			if (CheckAttribute(&oCs, "Size")) { iN = sti(oCs.Size) + 1; if (iN == 2) { iN = 1; } }		// s49j: x2 of the old file = step 3
+		}
+		InterfaceStates.ChatStep = iN;
+	}
+	if (iN < 1) { iN = 1; }
+	if (iN > 5) { iN = 5; }
+	// s49j: the steps x1, x1.5, x2, x3, x4 (the old /size 2 is 3 now)
+	float fChatK = 1.0;
+	if (iN == 2) { fChatK = 1.5; }
+	if (iN == 3) { fChatK = 2.0; }
+	if (iN == 4) { fChatK = 3.0; }
+	if (iN == 5) { fChatK = 4.0; }
+	NCSay.FontScale = fChatK;
+	int iLines = makeint(11.0 / fChatK);
+	if (iLines < 3) { iLines = 3; }
+	NCSay.ChatLines = iLines;
 }
 
 void NetClient_OnSay(int iMsg)
@@ -239,10 +271,14 @@ void NetClient_ChatControlActivation()
 			LaunchNetChatString();
 		break;
 		case "Team_Say":
-			if (sti(NCServer.GameType) != NETGAME_DEATHMATCH || NetLand_TeamGame())
+			// s49j: the coop server has no GameType of a net game
+			if (CheckAttribute(&NCServer, "GameType"))
 			{
-				NCSay.Mode = "Team_Say";
-				LaunchNetChatString();
+				if (sti(NCServer.GameType) != NETGAME_DEATHMATCH || NetLand_TeamGame())
+				{
+					NCSay.Mode = "Team_Say";
+					LaunchNetChatString();
+				}
 			}
 		break;
 		/*case "Person_Say":

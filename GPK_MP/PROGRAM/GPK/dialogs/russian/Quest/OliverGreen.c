@@ -1,4 +1,13 @@
 // Секретать Моргана и актер для сложных диалогов с действиями.
+bool M2x2_QuestDone()
+{
+	if (CheckAttribute(pchar, "questTemp.mushket2x2_done")) return true;
+	int i = GetCharacterIndex("OffMushketer");
+	if (i < 0) return false;
+	return (characters[i].model == "MusketeerEnglish_2");
+}
+#define MUSH2X2_ORDER_PRICE 250000	// s80n: the double-barrel musket to order
+#define MUSH2X2_ORDER_DAYS 30
 void ProcessDialogEvent()
 {
 	ref NPChar, sld;
@@ -73,6 +82,20 @@ void ProcessDialogEvent()
         			link.l2 = "Оливер, послушай, хочу у тебя попросить помощи. Мне позарез нужны индейские побрякушки. Речь идет о трех хрустальных черепах тольтеков и странной вещи, похожей на погремушку.";
         			link.l2.go = "Step_As_9";
         		}
+            }
+            // s80n: the double-barrel musket to order, after the musketeer quest
+            if (M2x2_QuestDone())
+            {
+                if (CheckAttribute(pchar, "questTemp.Mush2x2Order"))
+                {
+                    link.l5 = "Оливер, как там мой двуствольный мушкет?";
+                    link.l5.go = "M2x2_wait";
+                }
+                else
+                {
+                    link.l5 = "Оливер, у Моргана ведь есть знакомые оружейники в Англии? Мне нужен двуствольный мушкет, такой же, как у Хемфри Дугласа.";
+                    link.l5.go = "M2x2_1";
+                }
             }
             //============>>>>>>>>> перехват квестовых диалогов
         break;
@@ -225,7 +248,51 @@ void ProcessDialogEvent()
 			link.l1.go = "exit";
 			NextDiag.TempNode = "First time";
 		break;
+		// s80n: the double-barrel musket to order -->
+		case "M2x2_1":
+			dialog.text = "Английский двуствольный? С усовершенствованной казенной частью? Хм... Такие делают в Лондоне два-три мастера, и очередь к ним расписана на год вперед. Но для друзей адмирала кое-что можно устроить: мастер сделает, мушкет придет с ближайшим конвоем. Обойдется это тебе в " + FindRussianMoneyString(MUSH2X2_ORDER_PRICE) + ".";
+			link.l1 = "Сколько?!! Да за такие деньги можно купить приличный люггер вместе с командой! Он что, из чистого золота?";
+			link.l1.go = "M2x2_2";
+		break;
+		case "M2x2_2":
+			dialog.text = "Из лучшей стали, орехового дерева и с замками тонкой работы. Мастер берет за работу, капитан конвоя за риск, а я за хлопоты. Не нравится - ищи такой на пляжах, может, лет через десять повезет. Деньги вперед, мушкет через месяц.";
+			if (sti(pchar.money) >= MUSH2X2_ORDER_PRICE)
+			{
+				link.l1 = "Грабеж средь бела дня... Ладно, держи деньги. Но если через месяц мушкета не будет, я с тебя шкуру спущу.";
+				link.l1.go = "M2x2_pay";
+			}
+			link.l2 = "Мне надо подумать. Таких денег у меня с собой нет, да и жалко их, если честно.";
+			link.l2.go = "exit";
+			NextDiag.TempNode = "First time";
+		break;
+		case "M2x2_pay":
+			AddMoneyToCharacter(pchar, 0 - MUSH2X2_ORDER_PRICE);
+			pchar.questTemp.Mush2x2Order = true;
+			SaveCurrentQuestDateParam("questTemp.Mush2x2Order");
+			dialog.text = "Вот и договорились. Заходи не раньше, чем через месяц, и не дергай меня раньше времени.";
+			link.l1 = "Буду ждать.";
+			link.l1.go = "exit";
+			NextDiag.TempNode = "First time";
+		break;
+		case "M2x2_wait":
+			if (GetQuestPastDayParam("questTemp.Mush2x2Order") >= MUSH2X2_ORDER_DAYS)
+			{
+				dialog.text = "Пришел твой мушкет, вчера конвой разгрузили. Держи, работа и правда отменная. Береги его - второго такого я тебе уже не достану.";
+				link.l1 = "Наконец-то! Да, ради такого и денег не жалко... почти.";
+				link.l1.go = "exit";
+				DeleteAttribute(pchar, "questTemp.Mush2x2Order");
+				pchar.questTemp.Mush2x2Bought = true;
+				GiveItem2Character(pchar, "mushket2x2");
+				Log_Info("Вы получили двуствольный мушкет");
+			}
+			else
+			{
+				dialog.text = "Конвой еще не пришел. Сказал же - месяц. Заходи дней через " + (MUSH2X2_ORDER_DAYS - GetQuestPastDayParam("questTemp.Mush2x2Order")) + ".";
+				link.l1 = "Ладно, зайду.";
+				link.l1.go = "exit";
+			}
+			NextDiag.TempNode = "First time";
+		break;
+		// s80n <--
 	}
 }
-
-

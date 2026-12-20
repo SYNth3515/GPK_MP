@@ -47,6 +47,7 @@ ref NetClient_procGetSailTextureData()
 	ref shref;
 	aref arEmbl, arSail;
 	string attrName;
+	int iGerOk = 0;		// COOP s66
 
 	aref arClient = GetEventData();
 
@@ -79,7 +80,13 @@ ref NetClient_procGetSailTextureData()
 		shref = Net_GetShipByIndex(st);
 		BI_objRetValue.maxSP = shref.sp;
 
-		if (sti(arClient.ship.Upgrades.Sails) != 4)
+		// s61: no gerald when its texture is not there (the ships of the coop sea: _emptysail_ is no file, the sails with the
+		// gerald showed a missing texture)
+		int iGerTex = 0;
+		if (CheckAttribute(&arClient, "UserData.Sail.Texture")) { iGerTex = sti(arClient.UserData.Sail.Texture); }
+		if (iGerTex != 0) { if (!NetClient_SailOk(arClient)) { iGerTex = 0; } }		// COOP s66: its file has to be there
+		if (iGerTex != 0) { iGerOk = 1; }
+		if (sti(arClient.ship.Upgrades.Sails) != 4 && iGerTex != 0)
 		{
 			if (CheckAttribute(shref, "GeraldSails"))
 			{
@@ -106,7 +113,11 @@ ref NetClient_procGetSailTextureData()
 	//BI_objRetValue.geraldTexPointer = 0; // (IDirect3DTexture8*)
 
 	if (sti(arClient.ship.Upgrades.Sails) == 4) { BI_objRetValue.geraldTexPointer = 0; }
-	else { BI_objRetValue.geraldTexPointer = arClient.UserData.Sail.Texture; }
+	else
+	{
+		if (iGerOk) { BI_objRetValue.geraldTexPointer = arClient.UserData.Sail.Texture; }
+		else { BI_objRetValue.geraldTexPointer = 0; }		// COOP s66
+	}
 
 	return &BI_objRetValue;
 }
@@ -170,4 +181,22 @@ void NetClient_OnShipSailDamage(int iMsg)
 	int iSailState = NMGetDword(iMsg);
 
 	SendMessage(&NCSail, "lslll", MSG_SAIL_SCRIPT_PROCESSING, "SailMakeHole", wOurClientID, iSailIndex, iSailState);
+}
+
+// COOP s66: the gerald of a profile is drawn only when resource\textures\net\sails\<name>.tga.tx is there (_emptysail_ and the
+// names of other games are not: NFGetTexture gave a texture id for them too); the answer is kept for the name
+bool NetClient_SailOk(aref rC)
+{
+	string sN = "";
+	if (CheckAttribute(rC, "UserData.Sail")) { sN = rC.UserData.Sail; }
+	if (sN == "" || sN == "_emptysail_") { return false; }
+	if (CheckAttribute(rC, "UserData.SailChk"))
+	{
+		if (rC.UserData.SailChk == sN) { return sti(rC.UserData.SailOk); }
+	}
+	rC.UserData.SailChk = sN;
+	rC.UserData.SailOk = 0;
+	if (NFExist("resource\textures\" + sUserSailsPath + sN + ".tga.tx") != 0) { rC.UserData.SailOk = 1; }
+	if (!sti(rC.UserData.SailOk)) { Trace("COOP s66: no gerald file for <" + sN + ">"); }
+	return sti(rC.UserData.SailOk);
 }

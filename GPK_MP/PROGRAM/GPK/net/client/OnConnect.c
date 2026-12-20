@@ -1,9 +1,11 @@
 
 int iNCConnectAnswers = 0;	// COOP s47: answers of servers to connect requests (FindGame.c stops sending its request again)
+int iNCDiscPostAt = -100000;	// COOP s49r: the time of the disconnect that waits for the next frame
 
 void NetClient_OnConnect(int iMsg)
 {
 	int iSubCode = NMGetByte(iMsg);
+	int iDiscAgo = 0;		// COOP s49r
 	iNCConnectAnswers++;
 	
 	switch (iSubCode)
@@ -33,12 +35,30 @@ void NetClient_OnConnect(int iMsg)
 			NetClient_OnConnectReconnect();
 		break;
 		case NSC_CONNECT_DISCONNECT:
-			Event("NCEvent_Disconnect");
+			// COOP s49r: not inside the message: the client entity is deleted by it (net.dll went on with the next messages
+			// of its queue in the deleted entity and crashed: the coop host sends the bye three times)
+			iDiscAgo = Net_GetTickCount() - iNCDiscPostAt;
+			if (iDiscAgo < 0 || iDiscAgo > 2000)
+			{
+				iNCDiscPostAt = Net_GetTickCount();
+				SetEventHandler("NetClient_DiscPosted", "NetClient_DiscPosted", 0);
+				PostEvent("NetClient_DiscPosted", 1);
+			}
 		break;
 		case NSC_CONNECT_TOLOBBY:
 			NetClient_OnBackToLobby();
 		break;
 	}
+}
+
+// COOP s49r: the disconnect of the server, a frame after its message
+void NetClient_DiscPosted()
+{
+	DelEventHandler("NetClient_DiscPosted", "NetClient_DiscPosted");
+	iNCDiscPostAt = -100000;
+	if (!IsEntity(&NetClient)) { return; }
+	Trace("COOP s49r: the server has closed the connection");
+	Event("NCEvent_Disconnect");
 }
 
 // COOP s30: the server ended the game and keeps the connection: the sea / land of this machine goes (the same cleaning as
@@ -115,6 +135,8 @@ void NetClient_LobbyOpen()
 
 void NetClient_OnConnectReconnect()
 {
+	// COOP s49l: the coop host loads a save: his server starts again, the officer connects again (net\coop\CoopClient.c)
+	if (bNCCoop && bNetClientConnected) { NetClient_CoopRejoinAsk(); return; }
 	Net_DeleteClient();
 	//NetClient_TryConnect();
 }
@@ -123,6 +145,10 @@ void NetClient_OnConnectAccepted(int iMsg)
 {
 	wClientID = NMGetClientID(iMsg);
 	string sDlKey = NMGetString(iMsg);		// COOP s47: the downloaded map of the server ("" = none)
+	// COOP s49b: 1 = a coop host (Кооп: Офицеры, net\coop\CoopHost.c): no lobby, the connect window shows the host
+	int iCoopByte = NMGetByte(iMsg);
+	bNCCoop = false;
+	if (iCoopByte == 1) { bNCCoop = true; DeleteAttribute(&NCCoopState, ""); }
 	bNetClientConnected = true;
 
 	// COOP s47: its files are asked first (net\NetDl.c); the window of the connect shows the download (FindGame.c)

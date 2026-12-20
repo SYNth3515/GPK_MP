@@ -12,6 +12,7 @@ bool bFG_LandDuel = true;		// COOP s27: the filter "Сухопутная дуэль" of the lis
 bool bFG_TeamDeathmatch = true;
 bool bFG_DefendConvoy = true;
 bool bFG_CaptureTheFort = true;
+bool bFG_Coop = true;		// COOP s49e: the filter "Кооп: Офицеры" of the list of the servers
 bool bFG_ActiveServers = false;
 bool bFG_WOPassword = false;
 bool bFG_FreeServers = false;

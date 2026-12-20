@@ -2392,6 +2392,7 @@ void ProcessDialogEvent()
 			link.l1.go = "exit_hire";
 		break;
 		case "exit_hire":
+			pchar.questTemp.mushket2x2_done = true;	// s80n: Oliver Green sells one to order after that
 			AddQuestRecord("SeekDoubleMushket", "3");
 			CloseQuestHeader("SeekDoubleMushket");
 			AddMoneyToCharacter(pchar, -sti(Npchar.quest.OfficerPrice.add));

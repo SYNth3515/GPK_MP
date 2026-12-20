@@ -1,0 +1,5 @@
+; mod "sprint": [sprint] from [run] 137..149
+[sprint]
+speed = 1.40
+start_time = 137
+end_time = 149

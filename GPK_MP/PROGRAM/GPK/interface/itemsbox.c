@@ -411,6 +411,16 @@ void IDoExit(int exitCode)
 			{
 				arCurChar = CharacterFromID(sCurArroyID);
 				if(IsMainCharacter(arCurChar)) continue;
+				if (CheckAttribute(arCurChar, "CoopOfficer"))		// COOP s58: the player chooses what his officer wears (his F2)
+				{
+					CoopIb_Equip(arCurChar);
+					if (CheckAttribute(arCurChar, "RealCompanionIdx"))
+					{
+						sld = GetCharacter(sti(arCurChar.RealCompanionIdx));
+						ChangeAttributesFromCharacter(sld, arCurChar, false);
+					}
+					continue;
+				}
 				
 				if(CheckAttribute(arCurChar, "skill.Fencing")) //boal fix иначе не берут саблю при перегрузе
 				{
@@ -1567,7 +1577,28 @@ void OfficerReincarnation(ref rPassanger);
 	DeleteAttribute(rOff, "items");
 	rOff.items = "";
 	DeleteAttribute(rOff, "isMusketer.weapon");
-	DeleteAttribute(pchar, "items.mushket2x2");
+	if (!CheckAttribute(pchar, "questTemp.Mush2x2Bought")) DeleteAttribute(pchar, "items.mushket2x2");	// s80n: a bought one stays
 	AddPassenger(pchar, rOff, false);
 	Log_Info("Абордажник " + GetFullName(rOff) + " реанимирован.");
+}
+
+// COOP s58: an officer of a coop player gets a thing only into an empty place (single player puts the best one on)
+void CoopIb_Equip(ref chr)
+{
+	string sI;
+	if (GetCharacterEquipByGroup(chr, BLADE_ITEM_TYPE) == "")
+	{
+		sI = FindCharacterItemByGroup(chr, BLADE_ITEM_TYPE);
+		if (sI != "") { EquipCharacterByItem(chr, sI); }
+	}
+	if (GetCharacterEquipByGroup(chr, GUN_ITEM_TYPE) == "")
+	{
+		sI = FindCharacterItemByGroup(chr, GUN_ITEM_TYPE);
+		if (sI != "") { EquipCharacterByItem(chr, sI); }
+	}
+	if (GetCharacterEquipByGroup(chr, CIRASS_ITEM_TYPE) == "")
+	{
+		sI = FindCharacterItemByGroup(chr, CIRASS_ITEM_TYPE);
+		if (sI != "") { EquipCharacterByItem(chr, sI); }
+	}
 }

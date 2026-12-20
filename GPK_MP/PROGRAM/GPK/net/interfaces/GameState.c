@@ -221,7 +221,9 @@ void AddToTable(int wClientID, aref arData)
 	GameInterface.TABLE_LIST.(row).td1.str = arData.playername + "\n" + arData.shipname;
 	if (CheckAttribute(arData, "land")) { DeleteAttribute(&GameInterface, "TABLE_LIST." + row + ".td1.icon2"); }
 	//GameInterface.TABLE_LIST.(row).td3.icon.texture = arData.teamtexture;
-	if (sti(NCServer.GameType) == NETGAME_DEATHMATCH && !NetLand_TeamGame())		// COOP: a team land duel shows the teams
+	int iGsType = -1;		// COOP s49k: the coop has no GameType
+	if (CheckAttribute(&NCServer, "GameType")) { iGsType = sti(NCServer.GameType); }
+	if (iGsType == NETGAME_DEATHMATCH && !NetLand_TeamGame())		// COOP: a team land duel shows the teams
 	{
 		GameInterface.TABLE_LIST.(row).td3.icon.group = "NET_TEAMICONS";
 		GameInterface.TABLE_LIST.(row).td3.icon.image = "no_team";

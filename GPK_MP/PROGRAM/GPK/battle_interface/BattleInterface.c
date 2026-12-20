@@ -484,6 +484,9 @@ ref BI_CommandEndChecking()
 		
 	case "BI_Brander":
 		BI_retComValue = BI_COMMODE_ENEMY_SHIP_SELECT+BI_COMMODE_ALLLOCATOR_SELECT;
+		// COOP s66: the brander of the coop host himself takes no target: his ship blows up among all the ships around
+		// (net\coop\CoopHostSea.c CoopEsc_Brander / CoopEsc_Boom)
+		if (bCoopEscOn) { if (CheckAttribute(&BattleInterface, "CoopBrSelf")) { if (sti(BattleInterface.CoopBrSelf) == 1) { BI_retComValue = 0; } } }
 		break;
 	case "BI_ImmediateReload":
 		BI_retComValue = 0;
@@ -766,7 +769,8 @@ void BI_LaunchCommand()
 
 	case "BI_Brander":
 		//ActivateCharacterPerk(pchar,"Brander"); - многоразовый приказ
-		Ship_SetTaskBrander(SECONDARY_TASK, charIdx, targetNum);
+		if (bCoopEscOn && charIdx == nMainCharacterIndex) { Event("CoopSea_HostBranderEvent"); }		// COOP s55
+		else { Ship_SetTaskBrander(SECONDARY_TASK, charIdx, targetNum); }
 		break;
 	case "BI_ImmediateReload":
 		ActivateCharacterPerk(GetCharacter(charIdx),"ImmediateReload");
@@ -967,6 +971,8 @@ void BI_SetPossibleCommands()
 {
 	int chIdx = GetEventData();
 	int mainIdx = sti(pchar.index);
+	BattleInterface.CoopBrSelf = 0;		// COOP s66: the commands are of the ship of the host (BI_CommandEndChecking "BI_Brander")
+	if (chIdx == mainIdx) { BattleInterface.CoopBrSelf = 1; }
 
 	if( chIdx<0 || CharacterIsDead(GetCharacter(chIdx)) )
 	{
@@ -2099,6 +2105,7 @@ ref procGetSailTextureData()
 			if( CheckAttribute(shref,"ShipSails.gerald_name") ) // 1.2.3 герб теперь атрибут корабля, а не НПС
 			{
 				BI_objRetValue.geraldTex = "Ships\Gerald\" + shref.ShipSails.gerald_name + ".tga";
+				if (NFExist("resource\textures\Ships\Gerald\" + shref.ShipSails.gerald_name + ".tga.tx") == 0) { BI_objRetValue.geraldTex = ""; }		// COOP s67
 			}
 			/*
 			switch(sti(Characters[chrIdx].nation))  // Не работает это :(
@@ -2140,6 +2147,8 @@ ref procGetSailTextureData()
 		        makearef(arEmbl, shref.GeraldSails);  */
 				// boal <--
 			sq = GetAttributesNum(arEmbl);
+			// COOP s67: no gerald of its own: the sails of the gerald stay plain (sail.dll put ships\emptygerald.tga there, a stub: purple)
+			if (BI_objRetValue.geraldTex == "") { if (CheckAttribute(&Characters[chrIdx],"Features.GeraldSails")) { if (sti(Characters[chrIdx].Features.GeraldSails)) { sq = 0; } } }
 			for(i=0; i<sq; i++)
 			{
 				arSail = GetAttributeN(arEmbl,i);
@@ -2780,6 +2789,8 @@ void procSetUsingAbility()
 	int q;
 	int chIdx = GetEventData();
 	int mainIdx = sti(pchar.index);
+	BattleInterface.CoopBrSelf = 0;		// COOP s66: the commands are of the ship of the host (BI_CommandEndChecking "BI_Brander")
+	if (chIdx == mainIdx) { BattleInterface.CoopBrSelf = 1; }
 	aref aroot,arcur;
 	string tmpStr;
 
@@ -2799,6 +2810,8 @@ void procSetUsingAbility()
 	if(mainIdx==chIdx)
 	{
 		BattleInterface.Commands.Brander.enable			= false;
+		// COOP s55: the brander of the coop host himself (net\coop\CoopHostSea.c CoopEsc_Brander: the second order within 30 s blows his ship up)
+		if (bCoopEscOn) { if (GetOfficersPerkUsing(pchar,"Brander")) { BattleInterface.Commands.Brander.enable = true; } }		// s67: any time
 		//BattleInterface.AbilityIcons.Troopers.enable		= false;
 
         //if (bBettaTestMode) BattleInterface.AbilityIcons.InstantBoarding.enable	= bAttack;

@@ -699,6 +699,8 @@ int abordageSoundID;
 
 void Sound_OnAlarm(bool _alarmed)
 {
+	// COOP s87: a player of the coop hears the battle music of the host, not the alarm of his own copies (net\Land.c)
+	if (bNetLandActive && bNCCoop && iNetCoopAlarm >= 0) { _alarmed = false; if (iNetCoopAlarm != 0) { _alarmed = true; } }
 	alarmed = _alarmed;
 	if (alarmed == oldAlarmed)
 		return;

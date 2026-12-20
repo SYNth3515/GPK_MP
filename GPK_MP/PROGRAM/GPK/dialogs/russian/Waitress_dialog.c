@@ -80,7 +80,7 @@ void ProcessDialogEvent()
 					link.l1 = ""+ GetSexPhrase("Увы, сейчас я спешу! Давай в другой раз!","Cпасибо, милашка.") +"";
 					link.l1.go = "exit";
 					// boal 27.03.2004 -->
-					if (pchar.questTemp.different == "free" && !CheckAttribute(pchar, "questTemp.different.FackWaitress") && pchar.questTemp.piratesLine != "Soukins_toPuertoPrincipe" && PChar.sex != "woman" && pchar.questTemp.piratesLine != "Soukins_seekRings" && Pchar.questTemp.CapBloodLine != true && pchar.GenQuest.EncGirl != "HorseToTavern"/*&& npchar.city != "Villemstad"*/)
+					if (pchar.questTemp.different == "free" && !CheckAttribute(pchar, "questTemp.different.FackWaitress") && pchar.questTemp.piratesLine != "Soukins_toPuertoPrincipe" && PChar.sex != "woman" && pchar.questTemp.piratesLine != "Soukins_seekRings" && Pchar.questTemp.CapBloodLine != true && pchar.GenQuest.EncGirl != "HorseToTavern" && iDlgCoopW < 0/*&& npchar.city != "Villemstad"*/)		// COOP s79: not for a coop player who talks for the host (the room pulls the host)
 					{
 						link.l2 = "С превеликим удовольствием, крошка!";
 						link.l2.go = "Love_1";

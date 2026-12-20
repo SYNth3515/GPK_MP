@@ -172,6 +172,9 @@ ref BLI_CheckCommand()
     case "BI_DeadBox":
 		g_intRetVal = 0;
 	break;
+	case "BI_CoopRevive":		// COOP s50d
+		g_intRetVal = 0;
+	break;
 	case "BI_TalkSelf":
 		g_intRetVal = 0;
 	break;
@@ -246,6 +249,9 @@ void BLI_ExecuteCommand()
 		if(tmpi>=0)	Event("dlgReady","l",tmpi);
 	break;
 	case "BI_ItemsChange":
+		// COOP s50v: the officer of a player of the coop game (net\coop\CoopHost.c "CoopOff_"): the exchange as with an officer
+		tmpi = LAi_FindNearestVisCharacter(GetMainCharacter(), 2);
+		if (BI_IsCoopOfficer(tmpi)) { LaunchCharacterItemChange(GetCharacter(tmpi)); break; }
 		tmpi = SendMessage(pchar,"ls",MSG_CHARACTER_EX_MSG,"FindDialogCharacter");
 		if(tmpi>=0 && isOfficerInShip(GetCharacter(tmpi), true))//fix вот дыра для обмена с матросом
         {
@@ -285,6 +291,9 @@ void BLI_ExecuteCommand()
 	case "BI_DeadBox":
 		Dead_OpenBoxProcedure();
 	break;
+	case "BI_CoopRevive":		// COOP s50d
+		NetLand_CoopRevDo();
+	break;
 	
 	case "BI_TalkSelf":
 		DoQuestCheckDelay("TalkSelf_Start", 0.2);
@@ -295,6 +304,8 @@ void BLI_ExecuteCommand()
 	break;
 	// boal
     case "BI_Exit_Deck":
+        if (NetClient_CoopWalkOn()) { NetClient_CoopWalkAsk(2); break; }		// COOP s75: up to the host at the helm
+        if (NetClient_CoopIsClient()) { break; }		// COOP s75: a coop player has no ship of single player here
         if (isShipInside(pchar.location) || CheckShipSituation_GenQuest())
         {
 			Return2SeaAfterCabin();
@@ -366,6 +377,7 @@ void BLI_SetObjectData()
 		//ar.health = 0.0;
 		//ar.charge = 0.0;
 	}
+	BLI_CoopHostIcon();		// COOP s49k
 	BLI_SetMessageParameters();
 	// текстуры
 	int idLngFile = LanguageOpenFile("commands_name.txt");
@@ -463,6 +475,12 @@ void BLI_SetObjectData()
 	objLandInterface.Commands.DeadBox.selPicNum		= 4;
 	objLandInterface.Commands.DeadBox.texNum		= 0;
 	objLandInterface.Commands.DeadBox.event			= "BI_DeadBox";
+	// COOP s50d: the coop: a dead friend gets up (net\Land.c NetLand_CoopRevCan / NetLand_CoopRevDo)
+	objLandInterface.Commands.CoopRevive.enable		= true;
+	objLandInterface.Commands.CoopRevive.picNum		= 21;		// COOP s50k: the healing potion (the bag before)
+	objLandInterface.Commands.CoopRevive.selPicNum	= 5;
+	objLandInterface.Commands.CoopRevive.texNum		= 0;
+	objLandInterface.Commands.CoopRevive.event		= "BI_CoopRevive";
 	objLandInterface.Commands.DeadBox.note			= "Обыск тела";
 	// диалог сам с собой -->
 	objLandInterface.Commands.TalkSelf.enable	= true;
@@ -717,6 +735,7 @@ void BLI_UpdateObjectData()
 		//ar.shootCur = LAi_GetCharacterChargeCur(curCh);
 		//ar.poison = LAi_IsPoison(curCh);
 	}
+	BLI_CoopHostIcon();		// COOP s49k
 
 	PostEvent("evntBLI_Update",BLI_UPDATE_PERIOD);
 }
@@ -796,6 +815,9 @@ void BLI_SetPossibleCommands()
 				objLandInterface.Commands.ItemsChange.enable = true;
 			}
 		}
+		// COOP s50v: the exchange with the officer of a player of the coop game
+		i = LAi_FindNearestVisCharacter(pchar, 2);
+		if (BI_IsCoopOfficer(i)) { objLandInterface.Commands.ItemsChange.enable = true; }
 		//////// <--
 		bUseCommand = true;
 	}
@@ -848,6 +870,12 @@ void BLI_SetPossibleCommands()
         objLandInterface.Commands.DeadBox.enable	= true;
 		bUseCommand = true;
     }
+	if (NetLand_CoopRevCan())		// COOP s50d
+	{
+		objLandInterface.Commands.CoopRevive.note = NetLand_CoopRevNote();
+		objLandInterface.Commands.CoopRevive.enable = true;
+		bUseCommand = true;
+	}
 	// boal dead can be searched 14.12.2003 <--
 	// boal 20.03.2004 -->
     if (isShipInside(pchar.location) && !chrDisableReloadToLocation)
@@ -856,6 +884,11 @@ void BLI_SetPossibleCommands()
 		objLandInterface.Commands.Exit_Deck.enable = true;
     }
 	
+	if (NetClient_CoopWalkOn())		// COOP s77: a coop player walks the ship of the host (the doors of a net location are shut): back to his sea
+	{
+		bUseCommand = true;
+		objLandInterface.Commands.Exit_Deck.enable = true;
+	}
 	// ugeen  --> отслеживаем ситуацию взрыва или эпидемии на захваченном корабле --> покидание каюты минуя интерфейс грабежа
 	if(CheckAttribute(loadedLocation, "CabinType") && !chrDisableReloadToLocation) 
 	{
@@ -1077,6 +1110,8 @@ bool SetReloadIcons()
 string BLI_NetHeroFaceTexture(int chrindex)
 {
 	string sFace = "";
+	// s53: the officer of a coop player with an NPC skin: its portrait (net\coop\CoopHost.c)
+	if (chrindex >= 0) { if (CheckAttribute(&Characters[chrindex], "CoopFaceTex")) { return Characters[chrindex].CoopFaceTex; } }
 	if (!NetLand_IsActive())
 	{
 		return "";
@@ -1236,4 +1271,102 @@ void SetCharacterIconData(int chrindex, aref arData)
 	}
 	//arData.charge = LAi_GetCharacterRelCharge(chref);
 	//arData.poison = LAi_IsPoison(chref);
+}
+
+// COOP s49k: Кооп: Офицеры - the client: the host (his puppet: the health and the energy of his packets) takes a free icon
+// COOP s49l: the other players too; the portrait by the face of the profile / the model (a net skin has no case of FaceMaker:
+// the icon of the host was empty)
+void BLI_CoopHostIcon()
+{
+	if (!bNCCoop) { return; }
+	if (!NetLand_IsActive()) { return; }
+	int iSlotI = 1;
+	int k, w, iP, j;
+	string sA, sTex;
+	aref ar;
+	for (k=0; k<=NET_MAXPLAYERS; k++)
+	{
+		w = COOP_HOST_ID;
+		if (k > 0)
+		{
+			w = k - 1;
+			if (w == wClientID) { continue; }
+			if (w == COOP_HOST_ID) { continue; }
+		}
+		iP = NetLand_PupIdx(w);
+		if (iP < 0) { continue; }
+		if (!IsEntity(&Characters[iP])) { continue; }
+		for (j=iSlotI; j<4; j++)
+		{
+			if (GetOfficersIndex(pchar, j) == -1) { break; }
+		}
+		iSlotI = j;
+		if (iSlotI >= 4) { return; }
+		sA = "id" + iSlotI;
+		makearef(ar, objLandInterface.data.icons.(sA));
+		SetCharacterIconData(iP, ar);
+		if (!CheckAttribute(&Characters[iP], "CoopHudSeen"))		// COOP s52: when the icon comes (the delay of the icon of the host)
+		{
+			Characters[iP].CoopHudSeen = 1;
+			Trace("COOP s52: the HUD shows the icon of " + w + " (character " + iP + ") at " + Net_GetTickCount());
+		}
+		sTex = BLI_CoopPupFace(&Characters[iP], w);
+		if (sTex != "")
+		{
+			ar.texture = sTex;
+			ar.uv = "0.0,0.0,1.0,1.0";
+		}
+		iSlotI++;
+	}
+}
+
+string BLI_CoopPupFace(ref ch, int w)
+{
+	string sKey = ch.model + "|" + w;
+	if (CheckAttribute(ch, "CoopHudKey")) { if (ch.CoopHudKey == sKey) { return ch.CoopHudTex; } }
+	string sT = "";
+	int i;
+	// the face of the profile of a player (the host sends none: his model)
+	string sF = "";
+	if (w != COOP_HOST_ID) { if (CheckAttribute(&NCClients[w], "UserData.Face")) { sF = NCClients[w].UserData.Face; } }
+	if (sF != "")
+	{
+		i = NetLand_FaceNum(sF);
+		if (i >= 0) { sT = "battle_interface\portraits\face_" + i + ".tga"; }
+		else { sT = NetLand_NpcFaceTex(sF); }
+	}
+	string sM = NetLand_BaseModel(ch.model);
+	if (sT == "")
+	{
+		for (i=1; i<=NetLand_NpcCount(); i++)
+		{
+			if (NetLand_NpcModel(i) == sM) { sT = NetLand_NpcFaceTex("npc_" + i); break; }
+		}
+	}
+	if (sT == "")
+	{
+		for (i=1; i<=300; i++)
+		{
+			if (NetLand_FaceToModel(i) == sM) { sT = "battle_interface\portraits\face_" + i + ".tga"; break; }
+		}
+	}
+	if (sT == "")
+	{
+		FaceMaker(ch);
+		if (CheckAttribute(ch, "FaceId")) { sT = "battle_interface\portraits\face_" + ch.FaceId + ".tga"; }
+	}
+	ch.CoopHudKey = sKey;
+	ch.CoopHudTex = sT;
+	Trace("COOP s49l: the HUD icon of the puppet " + w + " (" + ch.model + "): " + sT);
+	return sT;
+}
+
+// COOP s50v: the officer of a player of the coop game "Кооп: Офицеры" (net\coop\CoopHost.c: the id "CoopOff_<nick>")
+bool BI_IsCoopOfficer(int iChr)
+{
+	if (iChr < 0) { return false; }
+	if (iChr == nMainCharacterIndex) { return false; }
+	if (!CheckAttribute(&Characters[iChr], "id")) { return false; }
+	if (findSubStr(Characters[iChr].id, "CoopOff_", 0) != 0) { return false; }
+	return true;
 }

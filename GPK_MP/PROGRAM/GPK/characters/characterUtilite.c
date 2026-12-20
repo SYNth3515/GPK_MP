@@ -2310,7 +2310,7 @@ void EquipCharacterByItem(ref chref, string itemID)
 	
 	if (chref.model.animation == "mushketer")
 	{
-		if(groupName == BLADE_ITEM_TYPE && itemID != "unarmed") return;
+		if(groupName == BLADE_ITEM_TYPE && itemID != "unarmed" && sti(chref.index) != GetMainCharacterIndex()) return;	// s87: the hero changes the sabre with the musket on (it stays worn)
 		
 		if(chref.index != GetMainCharacterIndex() && !CheckAttribute(chref, "NetLandSkin"))	// COOP s34: the net players / bots take any musket
 		{
@@ -2635,7 +2635,7 @@ bool isShipInside(string _id)
 {
     bool   ret = false;
 
-    if (_id == Get_My_Cabin() || _id == "My_Deck_Medium" || _id == "My_Campus" || _id == "My_Deck" || _id == "Deck_Near_Ship")
+    if (_id == Get_My_Cabin() || _id == "My_Deck_Medium" || _id == "My_Campus" || _id == "My_Deck" || _id == "Deck_Near_Ship" || findSubStr(_id, "Deck_Near_Ship_", 0) == 0)
     {
         ret = true;
         if (CheckAttribute(pchar, "GenQuest.DestroyPirate") && CheckAttribute(pchar, "GenQuest.CaptainId") && pchar.GenQuest.CaptainId == "MQPirate")

@@ -633,7 +633,7 @@ void OpenBoxProcedure()
 	}
 	else
 	{
-		LaunchItemsBox(&ar);
+		if (!NetClient_CoopBoxAsk(locidx, atrName)) { LaunchItemsBox(&ar); }		// COOP s74: a player of the coop opens the box of the host
 	}
 }
 

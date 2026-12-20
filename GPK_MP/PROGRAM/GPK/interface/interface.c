@@ -194,6 +194,7 @@ void LaunchFrameForm()
 // boal 13.05.05 -->
 void LaunchCardsGame()
 {
+	if (CheckAttribute(pchar, "GenQuest.Cards.npcharIdx")) { if (Dialog_CoopRIf(8, sti(pchar.GenQuest.Cards.npcharIdx))) { return; } }		// COOP s78: a player talked for the host: the game is his
 	if(procInterfacePrepare(INTERFACE_CARDSGAME))
 	{
 		nPrevInterface = -1;
@@ -206,6 +207,7 @@ void LaunchCardsGame()
 // boal 10.06.05 -->
 void LaunchDiceGame()
 {
+	if (CheckAttribute(pchar, "GenQuest.Dice.npcharIdx")) { if (Dialog_CoopRIf(9, sti(pchar.GenQuest.Dice.npcharIdx))) { return; } }		// COOP s78
 	if(procInterfacePrepare(INTERFACE_DICE_GAME))
 	{
 		nPrevInterface = -1;
@@ -350,6 +352,7 @@ void LaunchNetChatString()
 		CurrentInterface = INTERFACE_NET_CHATSTRING;
 		InitInterface(Interfaces[CurrentInterface].IniFile);
 		NetLand_KeepSceneBehind();
+		if (IsEntity(&worldMap)) { LayerFreeze("realize", false); }		// COOP s52: the world map stays seen behind the chat line (it waits)
 	}
 }
 
@@ -415,6 +418,7 @@ void LaunchColonyInfoScreen()
 // Дележ добычи
 void LaunchSailsGeraldScreen(ref chref)
 {
+	if (Dialog_CoopRIf(6, sti(chref.index))) { return; }		// COOP s70
 	if(procInterfacePrepare(INTERFACE_SAILSGERALD))
 	{
 		nPrevInterface = -1;
@@ -438,6 +442,7 @@ void LaunchForTest()
 
 void LaunchItemsTrade(ref chref)
 {
+	if (Dialog_CoopRIf(4, sti(chref.index))) { return; }		// COOP s70: a player talked to the trader: the things are his deal
 	if(procInterfacePrepare(INTERFACE_ITEMSTRADE))
 	{
 		nPrevInterface = -1;
@@ -552,6 +557,7 @@ void LaunchCharacterItemChange(ref chref)
 
 void LaunchItemsBox(ref boxRef)
 {
+	NetClient_CoopLootSnap();		// COOP s73: a player of the coop: the things taken go to the host
 	if(procInterfacePrepare(INTERFACE_ITEMSBOX))
 	{
 		nPrevInterface = -1;
@@ -562,6 +568,7 @@ void LaunchItemsBox(ref boxRef)
 
 void LaunchItemsBarrel(ref boxRef)
 {
+	NetClient_CoopLootSnap();		// COOP s73
 	if(procInterfacePrepare(INTERFACE_ITEMSBOX))
 	{
 		nPrevInterface = -1;
@@ -604,6 +611,7 @@ void LaunchStore(int storeNum)
 {
   if(storeNum<0)	return;
   if(storeNum>STORE_QUANTITY-1)	return;
+	if (Dialog_CoopRIf(1, storeNum)) { return; }		// COOP s69: a player talked to the trader: the store is his window
 	gStoreNum=storeNum;
 	if(procInterfacePrepare(INTERFACE_STORE))
 	{
@@ -615,6 +623,7 @@ void LaunchStore(int storeNum)
 
 void LaunchShipyard(ref shipmaster)
 {
+	if (Dialog_CoopRIf(3, sti(shipmaster.index))) { return; }		// COOP s69
 	if(procInterfacePrepare(INTERFACE_SHIPYARD))
 	{
 		nPrevInterface = -1;
@@ -638,6 +647,7 @@ void LaunchCannons(int storeNum) // boal 31.08.06
 {
     if(storeNum<0)	return;
   	if(storeNum>STORE_QUANTITY-1)	return;
+	if (Dialog_CoopRIf(5, storeNum)) { return; }		// COOP s70
 	if(procInterfacePrepare(INTERFACE_CANNONS))
 	{
 		nPrevInterface = -1;
@@ -753,6 +763,7 @@ void LaunchShipHold()
 
 void LaunchHireCrew()
 {
+	if (Dialog_CoopRIf(2, 0)) { return; }		// COOP s69
 	if(procInterfacePrepare(INTERFACE_HIRECREW))
 	{
 		nPrevInterface = -1;
@@ -2272,7 +2283,8 @@ string GetSaveDataString(string label)
 		doctor + "," + treasurer + "," + carpenter +
 		"@" + GetStringTime(GetTime()) + "  " + GetStringDate( GetDataDay(),GetDataMonth(),GetDataYear() ) + // boal FIX
 		"@" + GetPlayTime() +
-		"@" + LanguageGetLanguage();
+		"@" + LanguageGetLanguage() +
+		"@GPKMP1";	// COOP s65: the mark of a save of the mod (interface\save_load.c SaveOld_IsCur, SaveTransfer.ps1)
 
 	return savedata;
 }

@@ -1,0 +1,45 @@
+; mod "strafe": the walk / run to the side out of the fight (Location p85 / p86)
+[strafe_l_walk]
+speed = 1.5
+loop = true
+type = normal
+start_time = 1646
+end_time = 1672
+data = "Blend time", "0.2"
+data = "Walk speed", "1.600"
+data = "Turn speed", "5.5"
+event = "LStep", 1647, normal
+event = "RStep", 1661, normal
+[strafe_l_run]
+speed = 1.8
+loop = true
+type = normal
+start_time = 1673
+end_time = 1693
+data = "Blend time", "0.2"
+data = "Walk speed", "3.000"
+data = "Turn speed", "5.5"
+event = "LStep", 1677, normal
+event = "RStep", 1687, normal
+[strafe_r_walk]
+speed = 1.5
+loop = true
+type = normal
+start_time = 1694
+end_time = 1720
+data = "Blend time", "0.2"
+data = "Walk speed", "1.600"
+data = "Turn speed", "5.5"
+event = "LStep", 1695, normal
+event = "RStep", 1709, normal
+[strafe_r_run]
+speed = 1.8
+loop = true
+type = normal
+start_time = 1721
+end_time = 1741
+data = "Blend time", "0.2"
+data = "Walk speed", "3.000"
+data = "Turn speed", "5.5"
+event = "LStep", 1725, normal
+event = "RStep", 1735, normal

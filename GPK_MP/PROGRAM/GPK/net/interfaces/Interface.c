@@ -14,7 +14,12 @@ void NetClient_ProcessInterfaceControls()
 	string ControlName = GetEventData();
 	if( ControlName == "gamechat" )	LaunchNetInterface_Chat();
 	if( ControlName == "gamestat" )	LaunchNetInterface_GameStat();
-	if( ControlName == "toplist" )	LaunchNetInterface_TopList();
+	if( ControlName == "toplist" )
+	{
+		// s53: F2 of a coop officer at sea and on the world map: his windows (on land net\Land.c NetLand_OpenLoadoutKey)
+		if (bNCCoop) { if (!bNetLandActive) { NetClient_CoopF2Key(ControlName); } return; }
+		LaunchNetInterface_TopList();
+	}
 }
 
 void LaunchNetInterface_Chat()

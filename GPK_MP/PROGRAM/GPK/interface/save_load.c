@@ -2,6 +2,11 @@
 #define CONFIRMMODE_SAVE_DELETE		2
 #define CONFIRMMODE_SAVE_OVERWRITE	3
 #define CONFIRMMODE_LOAD_GAME		4
+#define CONFIRMMODE_OLD_SAVE		5	// COOP s65: a save without the mark "@GPKMP" (before the mod or before s65)
+#define CONFIRMMODE_SAVE_UPDATE		6	// COOP s65: "Обновить сохранения"
+
+bool bOldSaveOk = false;		// COOP s65: the player agreed to load an old save
+bool bOldSaveCoop = false;		// COOP s65: the warning came from the window "Кооп: Офицеры"
 
 #define SAVEIMAGE_UPDATE_TIME	50
 
@@ -42,6 +47,18 @@ void InitInterface_BB(string iniName, bool isSave, bool isMainMenu)
 
 	SendMessage(&GameInterface,"ls",MSG_INTERFACE_INIT,iniName);
 
+	// COOP s49: Кооп: Офицеры - only on the load screen
+	XI_WindowShow("COOP_WINDOW", false);
+	XI_WindowDisable("COOP_WINDOW", true);
+	if (bThisSave) { SetNodeUsing("BTN_COOPLOAD", false); }
+	// COOP s65: "Обновить сохранения" - only on the load screen and only with SaveTransfer.ps1 in the game folder
+	if (bThisSave) { SetNodeUsing("BTN_SAVEUPD", false); }
+	else
+	{
+		if (NFExist("SaveTransfer.ps1") == 0) { SetNodeUsing("BTN_SAVEUPD", false); }
+	}
+	bOldSaveOk = false;
+	bOldSaveCoop = false;
 	if( bThisSave ) {
 		SetSelectable("BTN_PROFILE",false);
 		SendMessage( &GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"BTN_SAVELOAD", 0, "Save" );
@@ -71,6 +88,10 @@ void InitInterface_BB(string iniName, bool isSave, bool isMainMenu)
 	SetEventHandler("LoadProfile","LoadProfile",0);
 	SetEventHandler("SaveLoad","SaveLoad",0);
 	SetEventHandler("eventSaveCustom","ProcessCustomSaveAction",0);
+	SetEventHandler("eventCoopBtn","Coop_ProcBtn",0);		// COOP s49
+	SetEventHandler("eventCoopOk","Coop_WindowOk",0);
+	SetEventHandler("eventCoopCancel","Coop_WindowClose",0);
+	SetEventHandler("CheckButtonChange","Coop_CheckButtonChange",0);
 
 	PostEvent( "evLoadOneSaveInfo",1 );
 
@@ -168,6 +189,10 @@ void ProcessCancelExit()
 void IDoExit(int exitCode)
 {
 	DeleteAttribute(&PlayerProfile,"old_name");
+	DelEventHandler("eventCoopBtn","Coop_ProcBtn");		// COOP s49
+	DelEventHandler("eventCoopOk","Coop_WindowOk");
+	DelEventHandler("eventCoopCancel","Coop_WindowClose");
+	DelEventHandler("CheckButtonChange","Coop_CheckButtonChange");
 
 	GameInterface.SavePath = "SAVE";
 	LanguageCloseFile(g_nLablesFileID);
@@ -289,6 +314,9 @@ void procBtnAction()
 		}
 		if( sNodName == "BTN_DELETE" ) {
 			DoConfirm(CONFIRMMODE_SAVE_DELETE);
+		}
+		if( sNodName == "BTN_SAVEUPD" ) {		// COOP s65
+			DoConfirm(CONFIRMMODE_SAVE_UPDATE);
 		}
 	}
 }
@@ -625,6 +653,12 @@ void ShowDataForSave(int nSlot, string picname, int picpointer, string strdata)
 {
 	string nodname = "SAVEIMG" + (nSlot+1);
 	bool bClickable = bThisSave;
+	// COOP s65: a save without the mark of the mod is old (SP or the mod before s65)
+	g_oSaveList[nSlot].oldsave = 0;
+	if (strdata != "")
+	{
+		if (findsubstr(strdata, "@GPKMP", 0) < 0) { g_oSaveList[nSlot].oldsave = 1; }
+	}
 	if( picname!="" ) {
 		if( picname == "empty" ) {
 			SendMessage( &GameInterface, "lslls", MSG_INTERFACE_MSG_TO_NODE, nodname, 2, 0,"interfaces\SaveIcons\SaveEmpty.tga" );
@@ -903,8 +937,18 @@ void ProcessDeleteSaveFile()
 
 void ProcessLoad()
 {
+	// COOP s65: an old save asks first
+	if (!bOldSaveOk)
+	{
+		if (SaveOld_IsCur()) { DoConfirm(CONFIRMMODE_OLD_SAVE); return; }
+	}
+	bOldSaveOk = false;
 	string sCurSave = GetCurSaveName();
 	PlayerProfile.name = currentProfile;
+	// COOP s49l: a coop host loads a save: his server starts again after the load (net\coop\CoopHost.c CoopHost_Reload)
+	int iCoopOwn = 0;
+	if (bCoopWinLoad) { iCoopOwn = 1; }
+	Event("CoopHost_ReloadEvent", "l", iCoopOwn);
 
 	IDoExit(RC_INTERFACE_SAVELOAD_EXIT);
 	ResetSound();
@@ -1005,10 +1049,22 @@ void DoConfirm( int nConfirmMode )
 	XI_WindowDisable( "CONFIRM_WINDOW", false );
 	XI_WindowShow( "CONFIRM_WINDOW", true );
 	SetCurrentNode( "CONFIRM_YES" );
+	SendMessage( &GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"CONFIRM_YES", 0, "Ok" );		// COOP s65: the modes 5/6 rename them
+	SendMessage( &GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"CONFIRM_NO", 0, "Cancel" );
 
 	g_nConfirmMode = nConfirmMode;
 	switch( nConfirmMode )
 	{
+	case CONFIRMMODE_OLD_SAVE:
+		SetFormatedText( "CONFIRM_TEXT", "Это старая версия сохранения, ее необходимо обновить, нажав кнопку 'Обновить сохранения' сверху в меню загрузки. Если загрузить это сохранение, игра сейчас может работать неправильно. Продолжить?" );
+		SendMessage( &GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"CONFIRM_YES", 0, "Load" );
+		SendMessage( &GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"CONFIRM_NO", 0, "btnSaveCancel" );
+		break;
+	case CONFIRMMODE_SAVE_UPDATE:
+		SetFormatedText( "CONFIRM_TEXT", "Игра закроется, все сохранения всех профилей будут обновлены, затем игра запустится снова. Несохраненный прогресс текущей игры будет потерян. Продолжить?" );
+		SendMessage( &GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"CONFIRM_YES", 0, "btnSaveUpdGo" );
+		SendMessage( &GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"CONFIRM_NO", 0, "btnSaveCancel" );
+		break;
 	case CONFIRMMODE_PROFILE_DELETE:
 		SetFormatedText( "CONFIRM_TEXT", LanguageConvertString(g_nInterfaceFileID,"Delete profile confirm") );
 		break;
@@ -1058,8 +1114,13 @@ void UndoConfirm(bool bPositiveChoose)
 		case CONFIRMMODE_SAVE_DELETE: ProcessDeleteSaveFile(); break;
 		case CONFIRMMODE_SAVE_OVERWRITE: ProcessSave(); break;
 		case CONFIRMMODE_LOAD_GAME: ProcessLoad(); break;
+		case CONFIRMMODE_OLD_SAVE: SaveOld_Go(); break;		// COOP s65
+		case CONFIRMMODE_SAVE_UPDATE: SaveUpd_Go(); break;
 		}
 	}
+	if (!bPositiveChoose) { bOldSaveCoop = false; }
+	// COOP s65: the choice opened the next confirm (load game -> old save): the focus stays on it
+	if (g_nConfirmMode != nTmp) { return; }
 	// возвращаем управление правильной контролке
 	switch( nTmp )
 	{
@@ -1070,7 +1131,50 @@ void UndoConfirm(bool bPositiveChoose)
 	break;
 	case CONFIRMMODE_SAVE_OVERWRITE: SetCurrentNode("BTN_SAVELOAD"); break;
 	case CONFIRMMODE_LOAD_GAME: SetCurrentNode("BTN_SAVELOAD"); break;
+	case CONFIRMMODE_OLD_SAVE: SetCurrentNode("BTN_SAVELOAD"); break;
+	case CONFIRMMODE_SAVE_UPDATE: SetCurrentNode("BTN_SAVEUPD"); break;
 	}
+}
+
+// COOP s65: the selected save has no mark of the mod (its data string is read with the picture: ShowDataForSave)
+bool SaveOld_IsCur()
+{
+	int nSlot = g_nCurrentSaveIndex - g_nFirstSaveIndex;
+	if (nSlot < 0 || nSlot >= 10) { return false; }
+	if (!CheckAttribute(&g_oSaveList[nSlot], "oldsave")) { return false; }
+	if (sti(g_oSaveList[nSlot].oldsave) == 1) { return true; }
+	return false;
+}
+
+void SaveOld_Go()
+{
+	bOldSaveOk = true;
+	if (bOldSaveCoop)
+	{
+		bOldSaveCoop = false;
+		Coop_WindowOk();
+		return;
+	}
+	ProcessLoad();
+}
+
+// COOP s65: "Обновить сохранения": SaveTransfer.ps1 -All waits for the end of the game, converts the saves of the single
+// player in every profile of SAVE and marks the saves of the mod, then (-Restart) starts engine.exe again. "gpk:" runs
+// hidden (CREATE_NO_WINDOW): "start" gives the PowerShell its own window with the progress.
+void SaveUpd_Go()
+{
+	if (NFExist("SaveTransfer.ps1") == 0) { return; }
+	Trace("COOP s65: SaveTransfer.ps1 -All -Restart starts, the game quits");
+	OpenURL("gpk:cmd /c start powershell -NoProfile -ExecutionPolicy Bypass -File SaveTransfer.ps1 -All -Restart");
+	SetSelectable("BTN_SAVEUPD", false);
+	SetEventHandler("SaveUpd_Quit", "SaveUpd_Quit", 0);
+	PostEvent("SaveUpd_Quit", 300);
+}
+
+void SaveUpd_Quit()
+{
+	DelEventHandler("SaveUpd_Quit", "SaveUpd_Quit");
+	ExitProgram();
 }
 
 void ShowCharacterFace(int iPlace, string sFace)
@@ -1123,9 +1227,11 @@ void ReloadSaveInfo()
 	if( info == "" ) {
 		SetSelectable( "BTN_SAVELOAD", bThisSave );
 		SetSelectable( "BTN_DELETE", false );
+		SetSelectable( "BTN_COOPLOAD", false );
 	} else {
 		SetSelectable( "BTN_SAVELOAD", true );
 		SetSelectable( "BTN_DELETE", true );
+		SetSelectable( "BTN_COOPLOAD", !bThisSave );
 	}
 }
 
@@ -1170,4 +1276,137 @@ void SaveLoad()
 	if( sNodName == "SAVEIMG10" ) { SelectSaveImage( g_nFirstSaveIndex + 9 ) }
 
 	SaveLoadCurrentIntoSlot();
+}
+
+// ================================================================================================
+// COOP s49: "Кооп: Офицеры". The button next to "Загрузить" opens a window like "Создать игру" without the game type:
+// the name, the port, the passwords, LAN / Internet / P2P. OK writes SAVE\NetSaves\Coop.nsv (Pending = 1) and loads the
+// save; after the load interface\BaseInterface.c (CoopBoot_Check) starts the server (net\coop\CoopHost.c). The host
+// plays the story; the others join through "Сетевая игра" as his officers.
+// ================================================================================================
+object oCoopCfg;
+bool bCoopWinLoad = false;		// COOP s49l: the window "Кооп: Офицеры" loads (its own settings are written)
+
+void Coop_ProcBtn()
+{
+	int iComIndex = GetEventData();
+	string sNodName = GetEventData();
+	if (bThisSave) { return; }
+	if (g_nCurrentSaveIndex < 0 || g_nCurrentSaveIndex >= g_nSaveQuantity) { return; }
+	if (GetCurSaveName() == "") { return; }
+
+	DeleteAttribute(&oCoopCfg, "");
+	Net_LoadFile(false, &oCoopCfg, "Coop.nsv");
+	string sCoopName = "GPK_MP Кооп";
+	if (CheckAttribute(&oCoopCfg, "ServerName")) { if (oCoopCfg.ServerName != "") { sCoopName = oCoopCfg.ServerName; } }
+	string sCoopPort = "29020";
+	if (CheckAttribute(&oCoopCfg, "ServerPort")) { sCoopPort = oCoopCfg.ServerPort; }
+	GameInterface.COOP_NAME.str = sCoopName;
+	GameInterface.COOP_PORT.str = sCoopPort;
+	GameInterface.COOP_PASS.str = "";
+	GameInterface.COOP_ADMIN.str = "";
+	int iCoopLan = 1;
+	int iCoopInet = 1;
+	int iCoopP2P = 1;
+	if (CheckAttribute(&oCoopCfg, "LanServer")) { iCoopLan = sti(oCoopCfg.LanServer); }
+	if (CheckAttribute(&oCoopCfg, "InetServer")) { iCoopInet = sti(oCoopCfg.InetServer); }
+	if (CheckAttribute(&oCoopCfg, "P2P")) { iCoopP2P = sti(oCoopCfg.P2P); }
+	Coop_SetCheck("COOP_LAN", iCoopLan);
+	Coop_SetCheck("COOP_INET", iCoopInet);
+	Coop_SetCheck("COOP_P2P", iCoopP2P);
+	SetNodeUsing("COOP_P2P", iCoopInet);
+	int iCoopDlg = 0;		// COOP s68: "Игроки говорят за хоста" (a test, off by default)
+	// COOP s90: not remembered: off on every open (players took the test for a broken game)
+	Coop_SetCheck("COOP_DLG", iCoopDlg);
+	SetFormatedText("COOP_NOTE", "Сюжет, разговоры и переходы ведёт хост. Другие игроки подключаются через «Сетевую игру» и становятся его офицерами.");
+
+	XI_WindowDisable("MAIN_WINDOW", true);
+	XI_WindowDisable("COOP_WINDOW", false);
+	XI_WindowShow("COOP_WINDOW", true);
+	SetCurrentNode("COOP_BTN_OK");
+}
+
+void Coop_WindowClose()
+{
+	XI_WindowShow("COOP_WINDOW", false);
+	XI_WindowDisable("COOP_WINDOW", true);
+	XI_WindowDisable("MAIN_WINDOW", false);
+	SetCurrentNode("BTN_COOPLOAD");
+}
+
+void Coop_SetCheck(string sNode, int iState)
+{
+	SendMessage(&GameInterface, "lslll", MSG_INTERFACE_MSG_TO_NODE, sNode, 2, 1, iState);
+}
+
+int Coop_GetCheck(string sNode)
+{
+	if (!CheckAttribute(&GameInterface, sNode + ".state1")) { return 0; }
+	if (sti(GameInterface.(sNode).state1)) { return 1; }
+	return 0;
+}
+
+void Coop_CheckButtonChange()
+{
+	string sNode = GetEventData();
+	int nBtnIndex = GetEventData();
+	int bChecked = GetEventData();
+	// P2P exists only for an Internet server, as on "Создать игру"
+	if (sNode == "COOP_INET")
+	{
+		SetNodeUsing("COOP_P2P", bChecked);
+		Coop_SetCheck("COOP_P2P", bChecked);
+	}
+	if (sNode == "COOP_DLG")		// COOP s68
+	{
+		if (bChecked) { SetFormatedText("COOP_NOTE", "Тест: игроки говорят с людьми в локации хоста от его имени (ЛКМ рядом с человеком), прогресс общий. Торговля и найм пока открываются у хоста."); }
+		else { SetFormatedText("COOP_NOTE", "Сюжет, разговоры и переходы ведёт хост. Другие игроки подключаются через «Сетевую игру» и становятся его офицерами."); }
+	}
+}
+
+void Coop_WindowOk()
+{
+	string sName = GameInterface.COOP_NAME.str;
+	if (sName == "") { SetFormatedText("COOP_NOTE", "Введите название сервера."); return; }
+	int iPort = sti(GameInterface.COOP_PORT.str);
+	if ("" + iPort != GameInterface.COOP_PORT.str || iPort < 1024 || iPort > 65535) { SetFormatedText("COOP_NOTE", "Порт должен быть числом от 1024 до 65535."); return; }
+	int iLan = Coop_GetCheck("COOP_LAN");
+	int iInet = Coop_GetCheck("COOP_INET");
+	if (iLan == 0 && iInet == 0) { SetFormatedText("COOP_NOTE", "Выберите локальную сеть и/или интернет."); return; }
+	string sCurSave = GetCurSaveName();
+	if (sCurSave == "") { Coop_WindowClose(); return; }
+	if (!bOldSaveOk)		// COOP s65: an old save asks first (SaveOld_Go comes back here)
+	{
+		if (SaveOld_IsCur())
+		{
+			bOldSaveCoop = true;
+			XI_WindowShow("COOP_WINDOW", false);
+			XI_WindowDisable("COOP_WINDOW", true);
+			DoConfirm(CONFIRMMODE_OLD_SAVE);
+			return;
+		}
+	}
+
+	DeleteAttribute(&oCoopCfg, "");
+	oCoopCfg.Pending = 1;
+	oCoopCfg.Tick = Net_GetTickCount();
+	oCoopCfg.ServerName = sName;
+	oCoopCfg.ServerPort = iPort;
+	oCoopCfg.ServerPassword = GameInterface.COOP_PASS.str;
+	oCoopCfg.AdminPassword = GameInterface.COOP_ADMIN.str;
+	oCoopCfg.LanServer = iLan;
+	oCoopCfg.InetServer = iInet;
+	int iP2P = Coop_GetCheck("COOP_P2P");
+	if (iInet == 0) { iP2P = 0; }
+	oCoopCfg.P2P = iP2P;
+	oCoopCfg.DlgHost = Coop_GetCheck("COOP_DLG");		// COOP s68
+	oCoopCfg.Profile = currentProfile;
+	oCoopCfg.SaveName = sCurSave;
+	Net_SaveFile(false, &oCoopCfg, "Coop.nsv");
+	Trace("COOP s49: coop load of " + sCurSave + ", server " + sName + " port " + iPort);
+
+	XI_WindowShow("COOP_WINDOW", false);
+	XI_WindowDisable("COOP_WINDOW", true);
+	bCoopWinLoad = true;		// s49l
+	ProcessLoad();
 }

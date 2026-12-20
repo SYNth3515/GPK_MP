@@ -78,6 +78,7 @@ void DeleteSeaEnvironment()
 
 	StopMusic();
 	bSeaActive = false;
+	bCoopEscOn = false;		// COOP s55: no brander / boat of the coop host after his sea
 	bSeaLoaded = false;
 
 	sCurrentSeaExecute = "execute";

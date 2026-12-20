@@ -56,6 +56,7 @@
 #define NETGAME_NAVAL					1
 #define NETGAME_CONVOY					2
 #define NETGAME_FORT					3
+#define NETGAME_COOP					4		// COOP s49: Кооп: Офицеры - the host plays his single player save, the others join as his officers (net\coop\CoopHost.c)
 
 // =================================================================================
 // Destination address
@@ -151,6 +152,7 @@
 #define NSC_LAND_BOTEVT			27		// COOP s28: the owner of a bot -> server: clientID bot, clientID the other (DST_INVALID none), byte NET_LANDBOTEVT_*
 #define NET_LANDBOTEVT_HIT		1		// our hero / our bot has hit our neutral bot: it turns into an enemy
 #define NET_LANDBOTEVT_KILLED	2		// the bot has been killed by the other (team duel: the score of the teams)
+#define NET_LANDBOTEVT_REVIVE	3		// COOP s50d: the coop: clientID = a dead friend (the host 31 / a player), the other = the sender: his potion gets him up
 #define NSC_LAND_TEAMSCORE_R	26		// COOP: team duel: word kills of team 0, word kills of team 1 (kills of one team over the other)
 #define NSC_LAND_NPCLIST		28		// COOP s35: the host -> server: the NPC of the location (net\LandNpc.c)
 #define NSC_LAND_NPCLIST_R		29
@@ -160,6 +162,8 @@
 #define NSC_LAND_BOARD_END		33		// COOP s37: server -> captain: byte won
 #define NSC_LAND_NPCDMG			34		// COOP s38: a player -> server -> the host: word gen, byte k, word damage, byte kind (net\LandNpc.c)
 #define NSC_LAND_NPCHIT_R		35		// COOP s38: the host -> a player: word damage, word damage if blocked, word view, byte kind
+#define NSC_LAND_NPCDMG_R		36		// COOP s73: server -> the leader of an own coop location: clientID attacker, word gen, byte k, word damage, byte kind (another player there hits a copy of his NPC)
+#define NSC_LAND_NPCHITP		37		// COOP s73: the leader of an own coop location -> server: clientID victim, word damage, word damage if blocked, word view, byte kind (his NPC hits another player there)
 #define NSC_LAND_BOTSTATE		7		// clientID bot (of the sender), float x, y, z, ay, byte flags (1 fight, 2 dead), word hp, word hp max, byte death variant, string action
 #define NSC_LAND_BOTHIT			8		// clientID attacker (the sender or his bot), clientID bot, word damage, word damage if blocked, byte kind (to the owner of the bot)
 #define NSC_LAND_BOTHITP		9		// clientID bot (of the sender), clientID victim player, word damage, word damage if blocked, byte kind, byte sequence
@@ -168,6 +172,11 @@
 #define NSC_LAND_BOTINFO_R		22		// clientID bot, clientID owner, byte relation, byte removed, word face, string blade, string name, byte level, string gun, string armor (s44)
 #define NET_LANDADM_BOTSKILL	7		// to all: value = the difficulty of the bots 0..3
 #define NET_LANDADM_SPEED		8		// to all: value = the game speed * 4
+#define NET_LANDADM_WEATHER		9		// COOP s49n: the coop host to his officers: value = the number of his weather (Weathers[])
+#define NET_LANDADM_BOAT		10		// COOP s50f: the coop host to his officers: value = 1 + his nation when his ship lies here, else 0
+#define NET_LANDADM_BACK		12		// COOP s87: the coop host to all: clientID (31 = the host), value = the musket on the back of that hero (0 none, 1 mushket, 2 mushket2x2; mod weapswitch)
+#define NET_LANDADM_ALARM		13		// COOP s87: the coop host to all: value = his alarm (1 = the battle music; the client plays his music, not its own)
+#define NET_LANDADM_STAYDEAD	11		// COOP s50i: the coop host to a dead officer in a new location: he is still dead (a friend gets him up)
 #define NET_LANDADM_BOTCMD		6		// to the owner of the bot (clientID): value NET_LANDBOT_* + 16 * the admin
 #define NSC_LAND_LOADOUT_R		16		// clientID + the data of NSC_LAND_LOADOUT
 

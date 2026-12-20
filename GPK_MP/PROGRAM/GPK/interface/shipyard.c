@@ -758,7 +758,7 @@ void SetButtionsAccess()
     	    {
     	        SetSelectable("BUTTON_BUY", false);
     	    }
-    	    if (!GetRemovable(xi_refCharacter) || !GetShipRemovable(xi_refCharacter))
+    	    if (!CoopRmv_shipyard(xi_refCharacter) || !GetShipRemovable(xi_refCharacter))
     	    {
     	        SetSelectable("BUTTON_BUY", false);
     	    }
@@ -779,7 +779,7 @@ void SetButtionsAccess()
         }
         else
         {
-            if (!GetRemovable(xi_refCharacter) || !GetShipRemovable(xi_refCharacter))
+            if (!CoopRmv_shipyard(xi_refCharacter) || !GetShipRemovable(xi_refCharacter))
     	    {
     	        SetSelectable("BUTTON_SELL", false);
     	    }
@@ -869,6 +869,7 @@ void FillPassengerScroll()
 	int _curCharIdx;
 	ref _refCurChar;
 	bool  ok;
+	bool  bCoopCap;
 
 	DeleteAttribute(&GameInterface, "PASSENGERSLIST");
 
@@ -896,7 +897,9 @@ void FillPassengerScroll()
 		if (_curCharIdx!=-1)
 		{
 			ok = CheckAttribute(&characters[_curCharIdx], "prisoned") && sti(characters[_curCharIdx].prisoned) == true;
-			if (!ok && GetRemovable(&characters[_curCharIdx]))
+			bCoopCap = CoopRmv_shipyard(&characters[_curCharIdx]);
+			if (CheckAttribute(&characters[_curCharIdx], "CoopOfficer")) { bCoopCap = true; }		// COOP s56: the officer of a coop player
+			if (!ok && bCoopCap)
 			{
 				GameInterface.PASSENGERSLIST.(attributeName).character = _curCharIdx;
 				GameInterface.PASSENGERSLIST.(attributeName).img1 = GetFacePicName(GetCharacter(_curCharIdx));
@@ -1311,4 +1314,11 @@ void BuyShipEvent()
 	{
 	    ShowMessageInfo();
 	}
+}
+
+// COOP s58: the officer of a coop player is NonRemovable (the leadership of the host), his ship is a removable one here
+bool CoopRmv_shipyard(ref _rRmv)
+{
+	if (CheckAttribute(_rRmv, "CoopOfficer")) { return true; }
+	return GetRemovable(_rRmv);
 }

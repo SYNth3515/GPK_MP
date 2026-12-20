@@ -1055,6 +1055,7 @@ void Dead_OpenBoxProcedure()
 }
 void Dead_LaunchCharacterItemChange(ref chref)
 {
+	NetClient_CoopLootSnap();		// COOP s73: a player of the coop: the things taken go to the host
 	if(procInterfacePrepare(INTERFACE_ITEMSBOX))
 	{
 		nPrevInterface = -1;

@@ -501,7 +501,8 @@ bool ThisItemCanBeEquip( aref arItem )
 			return false;
 		}
 		
-		if(arItem.id == "mushket2x2") return false; // Мушкет квестового офа
+		// s80n: the hero may wear the double-barrel musket too
+		if(arItem.id == "mushket2x2" && sti(xi_refCharacter.index) != GetMainCharacterIndex()) return false; // Мушкет квестового офа
 		
 		// Для мушкетов нужен соответствующий перк
 		if(HasSubStr(arItem.id, "mushket") && !IsCharacterPerkOn(xi_refCharacter,"Gunman"))
@@ -533,15 +534,23 @@ bool ThisItemCanBeEquip( aref arItem )
 		SendMessage(&GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"EQUIP_BUTTON",0, "#"+XI_ConvertString("Equip that"));
 	}
 	
-	if(CheckAttribute(PChar, "IsMushketer"))
+	if(CheckAttribute(xi_refCharacter, "IsMushketer"))
 	{
-		if(arItem.ID == PChar.IsMushketer.MushketID)
+		if(arItem.ID == xi_refCharacter.IsMushketer.MushketID)
 		{
 			SendMessage(&GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"EQUIP_BUTTON",0, "#"+XI_ConvertString("Remove that"));
 			return true;
 		}
 		
-		if(arItem.groupID == BLADE_ITEM_TYPE || arItem.groupID == SPYGLASS_ITEM_TYPE || arItem.groupID == GUN_ITEM_TYPE || arItem.groupID == CIRASS_ITEM_TYPE)
+		// s87: another musket = a swap (EquipPress)
+		if(arItem.groupID == GUN_ITEM_TYPE && HasSubStr(arItem.id, "mushket"))
+		{
+			SendMessage(&GameInterface,"lsls",MSG_INTERFACE_MSG_TO_NODE,"EQUIP_BUTTON",0, "#"+XI_ConvertString("Equip that"));
+			return true;
+		}
+		
+		// s87: the sabre and the spyglass may be changed with the musket on (they stay plain equipment); not the gun / the cuirass
+		if(arItem.groupID == GUN_ITEM_TYPE || arItem.groupID == CIRASS_ITEM_TYPE)
 		{
 			return false;
 		}
@@ -661,7 +670,15 @@ void EquipPress()
 				}
 				else // Мушкетер. Делаем обычным фехтовальщиком
 				{
-					SetMainCharacterToMushketer("", false);
+					if(PChar.IsMushketer.MushketID != itmRef.id) // s87: another musket = a swap
+					{
+						SetMainCharacterToMushketer("", false);
+						SetMainCharacterToMushketer(itmRef.id, true);
+					}
+					else
+					{
+						SetMainCharacterToMushketer("", false);
+					}
 				}
 			}
 			else

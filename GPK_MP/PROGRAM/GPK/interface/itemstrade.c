@@ -447,6 +447,26 @@ void FillCharactersScroll()
 			}
 		}
 	}
+	// COOP s58: the officers of the coop players (they are in no post of a boarder; a captain of a companion ship is no passenger)
+	int iCoopAdd = 0;
+	int iCoopC;
+	for (i = 0; i < nListSize + COMPANION_MAX; i++)
+	{
+		if (i < nListSize) { iCoopC = GetPassenger(pchar, i); }
+		else { iCoopC = GetCompanionIndex(pchar, i - nListSize); }
+		if (iCoopC < 0) { continue; }
+		if (iCoopC == nMainCharacterIndex) { continue; }
+		if (!CheckAttribute(&characters[iCoopC], "CoopOfficer")) { continue; }
+		if (IsOfficer(&characters[iCoopC])) { continue; }
+		attributeName = "pic" + (m + 1);
+		AddFaceGroup("CHARACTERS_SCROLL.ImagesGroup", "FACE128_" + Characters[iCoopC].FaceID);
+		GameInterface.CHARACTERS_SCROLL.(attributeName).character = iCoopC;
+		GameInterface.CHARACTERS_SCROLL.(attributeName).img1 = GetFacePicName(GetCharacter(iCoopC));
+		GameInterface.CHARACTERS_SCROLL.(attributeName).tex1 = FindFaceGroupNum("CHARACTERS_SCROLL.ImagesGroup","FACE128_" + Characters[iCoopC].FaceID);
+		m++;
+		iCoopAdd++;
+	}
+	if (iCoopAdd > 0) { GameInterface.CHARACTERS_SCROLL.ListSize = nListSizeFree + 2 + iCoopAdd; }
 }
 
 void SetVariable()

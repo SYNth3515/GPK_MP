@@ -1,0 +1,20 @@
+; mod "sprint": [sprint] from [run] 17..33
+[sprint]
+loop = true
+type = normal
+start_time = 17
+end_time = 33
+speed = 0.98
+data = "Blend time", "0.2"		; sec
+data = "Walk speed", "1.82"		; m/sec
+data = "Turn speed", "2.0"		; rad/sec
+; mod "sprint": [fight sprint] from [fight run] 17..33
+[fight sprint]
+loop = true
+type = normal
+start_time = 17
+end_time = 33
+speed = 0.98
+data = "Blend time", "3.0"		; sec
+data = "Walk speed", "1.82"		; m/sec
+data = "Turn speed", "2.0"		; rad/sec

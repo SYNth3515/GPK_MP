@@ -68,6 +68,7 @@ void ExternControlsInit(bool bFirst)
 	SetControlForInverting("Turn V",true);
 	CI_CreateAndSetControls( "", "Turn H", 256, 0, false );
 	CI_CreateAndSetControls( "PrimaryLand", "ChrCamCameraSwitch", CI_GetKeyCode("VK_TAB"), 0, true );
+	MapControlToGroup("ChrCamCameraSwitch", "FightModeControls");		// COOP s79: the first person view in the fight too (Location.dll p68)
 		// ship follow camera
 	CI_CreateAndSetControls( "Sailing3Pers", "ShipCamera_Turn_V", 257, INVERSE_CONTROL, false );
 	MapControlToGroup("ShipCamera_Turn_V", "BattleInterfaceControls");

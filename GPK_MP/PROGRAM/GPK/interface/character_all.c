@@ -961,6 +961,7 @@ void FillPassengerScroll()
 	ref _refCurChar;
 	aref pRef, pRef2;
 	bool  ok;
+	bool  bCoopPs;		// COOP s49w
 	
 	DeleteAttribute(&GameInterface, "PASSENGERSLIST");
 
@@ -993,7 +994,16 @@ void FillPassengerScroll()
 		if (_curCharIdx!=-1)
 		{
 			ok = CheckAttribute(&characters[_curCharIdx], "prisoned") && sti(characters[_curCharIdx].prisoned) == true;
-			if (!ok && GetRemovable(&characters[_curCharIdx]))
+			// COOP s49w: the officer of a coop player (not removable: no hire of the leadership of the host) takes the posts of the
+			// ship, three at once; not the boarders (he is one already)
+			bCoopPs = false;
+			if (GetRemovable(&characters[_curCharIdx])) { bCoopPs = true; }
+			if (CheckAttribute(&characters[_curCharIdx], "CoopNick"))
+			{
+				bCoopPs = false;
+				if (nCurScrollNum >= 1 && nCurScrollNum <= 6) { bCoopPs = true; }
+			}
+			if (!ok && bCoopPs)
 			{
                 // совместители должностей -->
                 howWork = 1;
@@ -1005,6 +1015,7 @@ void FillPassengerScroll()
                 {
                     howWork = 3;
                 }
+                if (CheckAttribute(&characters[_curCharIdx], "CoopNick")) { howWork = 3; }		// COOP s49w
                 ok = !CheckAttribute(&characters[_curCharIdx], "isfree") || sti(characters[_curCharIdx].isfree) < howWork;
                 PsgAttrName = GetOfficerTypeByNum(nCurScrollNum);
 				// совместители должностей <--

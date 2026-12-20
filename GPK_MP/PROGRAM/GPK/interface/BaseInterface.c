@@ -24,6 +24,65 @@ void InitBaseInterfaces()
 	LanguageCloseFile("LocLables.txt");
 	g_LocLngFileID = LanguageOpenFile("LocLables.txt");
 	InitTimerInterface();
+	CoopBoot_Check();		// COOP s49
+	if (!CheckAttribute(&InterfaceStates, "CoopActive")) { CoopBoot_Clean(); }		// COOP s49v
+	SaveVer_Check();		// COOP s64
+}
+
+// COOP s49: "Кооп: Офицеры". The load screen (save_load.c) wrote SAVE\NetSaves\Coop.nsv with Pending = 1 and the tick of
+// the button, then loaded the save. A save brings back the scripts it was made with, so the start of the host lives in
+// segments compiled from the disk: this one (called by OnLoad of every save) and net\coop\CoopHost.c, which stays loaded
+// for the whole coop game. An old request (a load that failed, a crash) is ignored after 3 minutes.
+void CoopBoot_Check()
+{
+	DeleteAttribute(&InterfaceStates, "CoopActive");		// s49b: a save made in a coop game has it: no server runs after a load
+	object oCoopBoot;
+	Net_LoadFile(false, &oCoopBoot, "Coop.nsv");
+	if (!CheckAttribute(&oCoopBoot, "Pending")) { return; }
+	if (sti(oCoopBoot.Pending) == 0) { return; }
+	oCoopBoot.Pending = 0;
+	int iCoopAge = Net_GetTickCount() - sti(oCoopBoot.Tick);
+	// the config goes through InterfaceStates (main segment): this segment is unloaded right after OnLoad
+	DeleteAttribute(&InterfaceStates, "CoopStart");
+	InterfaceStates.CoopStart = "";
+	aref arCoopStart;
+	makearef(arCoopStart, InterfaceStates.CoopStart);
+	CopyAttributes(arCoopStart, &oCoopBoot);
+	oCoopBoot.ServerPassword = "";		// the passwords are not kept on the disk
+	oCoopBoot.AdminPassword = "";
+	Net_SaveFile(false, &oCoopBoot, "Coop.nsv");
+	if (iCoopAge < 0 || iCoopAge > 180000) { Trace("COOP s49: an old coop request (" + iCoopAge + " ms) ignored"); return; }
+	if (!LoadSegment("GPK\net\coop\CoopHost.c")) { Trace("COOP s49: net\coop\CoopHost.c does not compile"); return; }
+	// a function of a segment that is not loaded yet is an undeclared identifier for the compiler: call it by an event
+	SetEventHandler("CoopHost_StartEvent", "CoopHost_StartEvent", 0);
+	Event("CoopHost_StartEvent");
+	DelEventHandler("CoopHost_StartEvent", "CoopHost_StartEvent");
+}
+
+// COOP s49v: a save of a coop game loaded without the server (a single player game): the hero still wore the net skin, the
+// officers of the players stood in the location as statues (actors, immortal, the net loadout) and came back there. The clean up
+// is net\coop\CoopClean.c (it uses the functions of the coop scripts); here only the test, with functions of every save (a save
+// of the game without the mod compiles this segment too)
+void CoopBoot_Clean()
+{
+	ref rCbMain = GetMainCharacter();
+	bool bCbLeft = false;
+	if (CheckAttribute(rCbMain, "CoopOrig.model")) { bCbLeft = true; }
+	if (CheckAttribute(rCbMain, "CoopGod")) { bCbLeft = true; }
+	int iCbQ = GetPassengersQuantity(rCbMain);
+	int iCbC = -1;
+	for (int iCb=0; iCb<iCbQ; iCb++)
+	{
+		iCbC = GetPassenger(rCbMain, iCb);
+		if (iCbC < 0) { continue; }
+		if (CheckAttribute(&Characters[iCbC], "CoopNick")) { bCbLeft = true; }
+	}
+	if (!bCbLeft) { return; }
+	if (!LoadSegment("GPK\net\coop\CoopClean.c")) { Trace("COOP s49v: net\coop\CoopClean.c does not compile"); return; }
+	SetEventHandler("CoopClean_Event", "CoopClean_Event", 0);
+	Event("CoopClean_Event");
+	DelEventHandler("CoopClean_Event", "CoopClean_Event");
+	UnloadSegment("GPK\net\coop\CoopClean.c");
 }
 
 string questTextFileName[3];
@@ -237,4 +296,30 @@ void InitInterfaceTables()
 	Interfaces[INTERFACE_STORAGE].SectionName = "GPK\interface\storage.c";
 	Interfaces[INTERFACE_STORAGE].IniFile = "RESOURCE\INI\INTERFACES\storage.ini";
 	// ugeen <--
+}
+// COOP s64: the format of the save of the mod (pchar.MPSave.Ver). This file is compiled from the disk at every load (and new
+// game), so a save of any age - an old one of the mod, one of the single player moved by SaveTransfer.bat - is brought up to
+// the format of now here, one step after another; the stamp then goes into the next save. Format 1: the first one (nothing to
+// convert yet). A new format: MPSAVE_FORMAT + 1 and a step SaveVer_To<N> below
+#define MPSAVE_FORMAT		1
+
+void SaveVer_Check()
+{
+	ref rSv = GetMainCharacter();
+	int iSvOld = 0;
+	if (CheckAttribute(rSv, "MPSave.Ver")) { iSvOld = sti(rSv.MPSave.Ver); }
+	if (iSvOld >= MPSAVE_FORMAT) { return; }
+	if (iSvOld < 1) { SaveVer_To1(rSv); }
+	rSv.MPSave.Ver = MPSAVE_FORMAT;
+	rSv.MPSave.Mod = "GPK_MP";
+	Trace("COOP s64: the save format " + iSvOld + " -> " + MPSAVE_FORMAT);
+}
+
+// 0 -> 1: a save of the single player or of the mod before s64. Where it came from stays for the later steps
+void SaveVer_To1(ref rSv)
+{
+	string sSvFrom = "sp";
+	if (CheckAttribute(rSv, "version_number")) { sSvFrom = "sp" + rSv.version_number; }
+	if (CheckAttribute(&InterfaceStates, "CoopActive")) { sSvFrom = "mp"; }
+	rSv.MPSave.From = sSvFrom;
 }

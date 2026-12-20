@@ -114,6 +114,7 @@ void NetClient_DeckCameraUpdate()
 		NetClient_SendMessage(iSMsg, false);
 		NMDelete(iSMsg);
 	}
+	if (NetClient_CoopSeaOn()) { NCDeckCamera.IsCanFire = NetClient_CoopCanFire(); NetClient_CoopCrossRel(); }		// COOP s50v: a coop host does not answer: the crosshair
 
 	PostEvent("NetClient_DeckCameraUpdate", 250);
 }
@@ -139,6 +140,50 @@ void NetClient_OnCamera(int iSMsg)
 			NCDeckCamera.CurrentTargetRelation = iCamRel;
 		break;
 	}
+}
+
+// s54: the colour of the crosshair on the sea of the coop host (no server answers NSC_DECK_CAMERA_UPDATE there): the ship
+// along the camera and its side as the host sent it (CoopSeaRel: 0 the host and his companions, 1 an enemy, 2 the others)
+void NetClient_CoopCrossRel()
+{
+	int iRel = 0;
+	if (sti(NCDeckCamera.On))
+	{
+		int wCr = NetClient_CoopShipAim(14.0);		// s59: where the ball of this elevation falls (s58: the view ray, it was green far too high)
+		if (wCr >= 0)
+		{
+			ref rCr = NetClient_GetClient(wCr);
+			int iSide = 2;
+			if (CheckAttribute(rCr, "CoopSeaRel")) { iSide = sti(rCr.CoopSeaRel); }
+			if (iSide == 0) { iRel = 1; }
+			if (iSide == 1) { iRel = 2; }
+			if (iSide == 2) { iRel = 3; }
+		}
+		else
+		{
+			// s56: the fort of the coop sea (its side comes with the spyglass data of the host, NetClient_CoopSpyFort)
+			ref rCrF = NetClient_GetClient(NET_FORTCLIENT);
+			if (CheckAttribute(rCrF, "CoopFort.Rel"))
+			{
+				if (NetClient_CoopFortAim())		// s62: the fall of the ball (it was the view ray of the spyglass)
+				{
+					int iFSide = sti(rCrF.CoopFort.Rel);
+					if (iFSide == 0) { iRel = 1; }
+					if (iFSide == 1) { iRel = 2; }
+					if (iFSide == 2) { iRel = 3; }
+				}
+			}
+		}
+	}
+	bool bCrN = (iRel == 3);
+	if (bCrN != bNetCrossNeutral)
+	{
+		bNetCrossNeutral = bCrN;
+		if (bCrN) { NCDeckCamera.Crosshair.Colors.Default = NET_CROSS_NEUTRAL; }
+		else { NCDeckCamera.Crosshair.Colors.Default = NET_CROSS_DEFAULT; }
+	}
+	if (iRel == 3) { iRel = 0; }
+	NCDeckCamera.CurrentTargetRelation = iRel;
 }
 
 void NetClient_CamerasSetActive(bool bActive)
@@ -200,4 +245,20 @@ void NetClient_CameraSwitch()
 		}
 	else
 		{ NetClient_SetDeckCameraOn(); }
+}
+
+// s58: the reach of the cannons of our main ship of the coop sea (the host sends it: NSC_COOP_SEAHUD), 1500 m unknown
+float NetClient_CoopFireMax()
+{
+	int wM = NetBI_MainID();
+	if (wM < 0 || wM >= NET_MAXCLIENTS) { return 1500.0; }
+	ref rM = NetClient_GetClient(wM);
+	float fM = 0.0;
+	float fB;
+	if (CheckAttribute(rM, "Ship.Cannons.Borts.cannonl.MaxFireDistance")) { fB = stf(rM.Ship.Cannons.Borts.cannonl.MaxFireDistance); if (fB > fM) { fM = fB; } }
+	if (CheckAttribute(rM, "Ship.Cannons.Borts.cannonr.MaxFireDistance")) { fB = stf(rM.Ship.Cannons.Borts.cannonr.MaxFireDistance); if (fB > fM) { fM = fB; } }
+	if (CheckAttribute(rM, "Ship.Cannons.Borts.cannonf.MaxFireDistance")) { fB = stf(rM.Ship.Cannons.Borts.cannonf.MaxFireDistance); if (fB > fM) { fM = fB; } }
+	if (CheckAttribute(rM, "Ship.Cannons.Borts.cannonb.MaxFireDistance")) { fB = stf(rM.Ship.Cannons.Borts.cannonb.MaxFireDistance); if (fB > fM) { fM = fB; } }
+	if (fM < 50.0) { return 1500.0; }
+	return fM * 1.1;
 }

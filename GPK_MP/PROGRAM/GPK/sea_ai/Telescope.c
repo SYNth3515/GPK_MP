@@ -1,8 +1,9 @@
 void Telescope_Request()
 {
 	int nTelescopeIn = GetEventData();
-	Trace("COOP: Telescope_Request " + nTelescopeIn + " deck=" + NCDeckCamera.On + " net=" + objISpyGlass.bNet);
 	if( objISpyGlass.bNet=="1" ) {
+		// COOP s51: the officer without a spyglass at the sea of the coop host has no telescope (single player)
+		if (NetClient_CoopSpyOn()) { if (NetClient_CoopSpyId() == "") { nTelescopeIn = 0; } }
 		bNetTelescopeOn = false;
 		if (sti(NCDeckCamera.On))
 		{

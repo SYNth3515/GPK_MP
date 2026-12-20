@@ -376,6 +376,7 @@ void NetServer_SendConnectAccepted(int wNetClientID, bool bReconnect)
 	NMAddClientID(iSMsg, wNetClientID);
 	string sDlKey = NetDl_SrvKey();		// COOP s47: a map of RESOURCE\Downloads: the client downloads it (net\NetDl.c)
 	NMAddString(iSMsg, sDlKey, 32);
+	NMAddByte(iSMsg, 0);		// COOP s49b: 1 = a coop host (net\coop\CoopHost.c)
 	if (sDlKey != "") { NetDl_SrvPrepare(sDlKey); }
 	NetServer_SendMessage(wNetClientID, iSMsg, true);
 	Trace("Client with IP " + inet_ntoa(sti(rClient.dwIP)) + ":" + ntohs(sti(rClient.wPort)) + " accepted. wNetClientID = " + wNetClientID + " reconnect=" + rClient.Reconnect);

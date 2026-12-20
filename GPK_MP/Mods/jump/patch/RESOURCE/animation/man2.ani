@@ -1,0 +1,15 @@
+; mod "jump": jump 126..146, landing 146..154
+[jump]
+end_time = 146
+speed = 1.62
+[fall]
+start_time = 126
+end_time = 146
+speed = 1.30
+loop = false
+event = "Jump pause", 139, normal
+[fall_land]
+start_time = 146
+end_time = 154
+speed = 1.62
+loop = false

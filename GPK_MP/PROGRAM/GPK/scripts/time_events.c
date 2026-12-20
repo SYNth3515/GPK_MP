@@ -63,6 +63,7 @@ void WorldSituationsUpdate()
 {
 	int iStep = GetEventData();
 	float dayRandom;
+	if (NetClient_CoopMapOn()) { return; }		// COOP s63: the map of the coop host on a client: the day of single player is his
 
 	// boal -->
 	/*if (bQuestCheckProcessFreeze)   // если в квесте, то откладываем

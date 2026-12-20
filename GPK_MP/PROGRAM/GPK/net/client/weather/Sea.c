@@ -96,7 +96,13 @@ void NetClient_WhrCreateSeaEnvironment()
 
 	NCSea.MaxSeaHeight = 50.0;
 	string sWavesId = aCurWeather.id;
-	NetWeather_SetWaves(&NCSea, sWavesId);	// COOP s47: the waves by the weather type (server\Admin.c)
+	// COOP s50h: the sea of the coop host: the waves of his weather and his height (the waves of a sea game were flat)
+	if (NetClient_CoopSeaMaking())
+	{
+		NCSea.MaxSeaHeight = NetClient_CoopSeaH();
+		Trace("COOP s50h: the waves of " + sWavesId + " as the host has them, the height " + NCSea.MaxSeaHeight);
+	}
+	else { NetWeather_SetWaves(&NCSea, sWavesId); }	// COOP s47: the waves by the weather type (server\Admin.c)
 	
 	NCSea.isDone = "";
 }

@@ -88,13 +88,31 @@ void LAi_type_follower_Init(aref chr)
 }
 
 //Процессирование типа персонажа
+// s51b: the coop host keeps CoopNoCure set while a player leads this officer (CoopLand_OffAmmo every 2 s); it ends by itself
+bool LAi_CoopNoCure(aref chr, float dltTime)
+{
+	if (!CheckAttribute(chr, "CoopNoCure")) { return false; }
+	float fLeft = stf(chr.CoopNoCure) - dltTime;
+	if (fLeft <= 0.0)
+	{
+		DeleteAttribute(chr, "CoopNoCure");
+		return false;
+	}
+	chr.CoopNoCure = fLeft;
+	return true;
+}
+
 void LAi_type_officer_CharacterUpdate(aref chr, float dltTime)
 {
 	if(chr.chr_ai.tmpl == LAI_TMPL_DIALOG) return;
 	string btl = "";
 	//При отравлении детравимся
 	float fCheck = stf(chr.chr_ai.type.bottle) - dltTime;
-	if(CheckAttribute(chr, "chr_ai.poison"))
+	bool bCoopNoCure = LAi_CoopNoCure(chr, dltTime);		// s51b: a coop player drinks his antidotes himself
+	bool bPoisonCure = false;
+	if(CheckAttribute(chr, "chr_ai.poison")) { bPoisonCure = true; }
+	if(bCoopNoCure) { bPoisonCure = false; }
+	if(bPoisonCure)
 	{
 		chr.chr_ai.type.bottle = 6.0;
 		if(LAi_GetCharacterRelHP(chr) < 0.8)

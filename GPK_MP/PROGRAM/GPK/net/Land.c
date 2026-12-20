@@ -50,6 +50,7 @@
 #define NET_LAND_NATIVE_REACT	1		// 1: a hit / a blow in the block / a throw back by a dodge are played on our hero by the game's own fight state (8, 14, 10):
 										// the game plays it with its sound and the player cannot break it with a block or a swing (as in single player)
 #define NET_LAND_T_STAGGER		700		// ms: the attacker thrown back by a dodge (hit_parry) if the game does not take the state
+#define NET_LAND_RACE_MS		520		// ms: COOP s50m: a blow that comes this soon after our clean hit on its player went through his hit reaction
 #define NET_LAND_FACE_RUN		1		// 1: on W / S with A / D our hero sends the angle of his model (turned along the way), not of the camera
 #define NET_LAND_SKIP_SPEED		2500	// %: the game's hit reaction on a puppet that blocked / dodged is played this fast (it cannot be cut)
 #define NET_LAND_BLOCK_POSE		0		// 1: while its player blocks, a puppet stands in the game's own state 14 frozen at its first frame:
@@ -73,7 +74,18 @@ int iNetLandAnchorB = -1;
 string sNetLandAnchorLoc = "";
 string sNetLandEntryGroup = "rld";		// where the hero came into the location: the puppets are put there as well
 string sNetLandEntryLocator = "loc0";
+int iNetCoopAlarm = -1;		// COOP s87: the alarm of the host (-1 = not told): the music of the player follows it (sound.c Sound_OnAlarm)
 int iNetLandProtectUntil = 0;			// nobody can hurt a player who has not chosen his equipment yet
+
+// COOP s87: the tick count of Windows is a signed int here: after 24.8 days of the computer it is negative and "now < 0" (no
+// protection set) was true for ever: the NPC blows to a player were all dropped. Compare by the difference, 0 = none
+bool NetLand_Protected()
+{
+	if (iNetLandProtectUntil == 0) { return false; }
+	int iPrL = iNetLandProtectUntil - Net_GetTickCount();
+	if (iPrL > 0 && iPrL < 600000) { return true; }
+	return false;
+}
 int iNetLandFReqCounter = 0;
 bool bNetLandFStateOk = false;			// the patched dll has GetFightState / SetFightState: the fight state machines are mirrored
 int iNetLandFSentState = -1;
@@ -88,6 +100,21 @@ int iNetLandStunLvl = 0;				// 1 the swings are locked, 2 the swings and the blo
 int iNetLandLockLvl = 0;				// what is locked now (NetLand_LockFight)
 int iNetLandReactChk = 0;				// id of the last native reaction (its check)
 int iNetLandReactLog = 0;
+int iNetLandCounterId = 0;				// COOP s50m: the last counter blow of a feint asked (NetLand_CounterChk)
+int iNetLandRaceLog = 0;
+int iNetLandBlowN = 0;					// COOP s50n: the swings of our hero, counted at the source (NetLand_BlowTrack, the byte of NSC_LAND_ANIM)
+string sNetLandBlowRun = "";			// COOP s50n: the name of the blow that plays now
+int iNetLandBlowRunAt = 0;				// the start of its last swing
+int iNetLandBlowRun0 = 0;				// the start of its first swing
+int iNetLandBlowRunRep = 0;				// its swings counted after the first one
+int iNetLandBlowRunTch = 0;				// its swings that the game has applied (ChrFgtActApply)
+int iNetLandBlowTchAt = 0;				// a swing applied and not counted yet
+int iNetLandBlowTchSmp = 0;				// the samples of the animation since then
+int iNetLandApplyStartEv = 0;			// the game applies a swing at its start / at its touch (learned)
+int iNetLandApplyTouchEv = 0;
+int iNetLandBlowLog = 0;
+int iNetLandAnimTrc = 0;		// COOP s90e: the traces "PUPA" of the names played on the copies (cut idle, blow spam, landing)
+object oNetLandOwnDur;					// COOP s50n: the lengths of the blows of our hero (the name + the animation file)
 int iNetLandPupLog = 0;
 bool bNetLandEndActOk = false;			// the game tells when a played animation of a puppet ends (the clear timer is only a safety then)
 int iNetLandHitD[12];					// ms from the click to the first touch of the blade, learned for every kind of swing (NetLand_BladeHit)
@@ -214,6 +241,9 @@ int iNetLandDeadReplay = 0;
 int iNetLandShotAt = 0;
 int iNetLandSwingPending = 0;		// a swing was announced and the hit of it has not come yet
 bool bNetLandRunHeld = false;			// Shift (ChrRun) of our hero is down
+int iNetLandChoseAt = 0;			// COOP s49y: Shift (ChrAttackChoseBase) went down then
+int iNetLandParryGateLog = 0;		// COOP s49y
+#define NET_LAND_CHOSE_MS		3000	// COOP s49y: Shift held longer: the force swing is taken again (a lost release of the key)
 int iNetLandSpeedLog = 0;
 int iNetLandParryUntil = 0;			// Shift+RMB (ChrParry): a parry stands until then
 int iNetLandFixN = 0;
@@ -512,6 +542,8 @@ bool NetLand_HasMushTwin(string sModel)
 // musket of the gun is put into the hand: NetLand_MushHand)
 string NetLand_MushModel(string sSkin, int wID)
 {
+	int iSkL = strlen(sSkin);
+	if (iSkL > 5) { if (strcut(sSkin, iSkL - 5, iSkL - 1) == "_mush") { return sSkin; } }		// s86: already the twin (the host of weapswitch)
 	if (NetLand_HasMushTwin(sSkin)) { return sSkin + "_mush"; }
 	if (sSkin == "MusketeerEnglish_1") { return "MusketeerEnglish_2"; }		// COOP s35: the same mesh with the musket locators
 	return sSkin;
@@ -555,6 +587,7 @@ void NetLand_MushHand(ref chr)
 	if (sti(chr.index) == GetMainCharacterIndex()) { if (bNetLandDead) { return; } }		// a dead hero: nothing more to his body
 	int iBelt = NET_LAND_MUSH_HAND;
 	if (iBelt == 2) { iBelt = NetLand_MushCodeKey(NetLand_MushKey(chr)); }		// COOP s32: the angles of its skeleton
+	SendMessage(chr, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 100);		// COOP s90d: the saber on the belt (Location p104 100..65535)
 	SendMessage(chr, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", iBelt);
 }
 
@@ -588,6 +621,7 @@ string NetLand_MushKey(ref chr)
 {
 	if (CheckAttribute(chr, "model.animfile"))
 	{
+		if (chr.model.animfile == "mushketer_mp") { return "man"; }		// COOP s49z: mushketer.an itself
 		if (chr.model.animfile != "") { return chr.model.animfile; }
 	}
 	return "man";
@@ -726,6 +760,8 @@ void NetLand_GetMyPos()
 	float ay = 0.0;
 	float az = 0.0;
 	string sWhat = "";
+	ref rMe;
+	bool bShipPos = false;
 	if (NetLand_IsActive())
 	{
 		ref mc = GetMainCharacter();
@@ -736,16 +772,44 @@ void NetLand_GetMyPos()
 	}
 	else
 	{
-		if (!bNetClientInGame) { Log_SetStringToLog("/getmypos: вы не в игре"); return; }
-		ref rMe = NetClient_GetClient(wClientID);
-		if (!CheckAttribute(rMe, "Ship.Pos.x")) { return; }
+		if (NetClient_CoopSeaOn())		// COOP s75: the sea of the host: our own ship (5b) or the ship of the host
+		{
+			rMe = NetClient_GetClient(NetClient_CoopBIShip());
+			bShipPos = true;
+			sWhat = "Корабль хоста";
+			if (NetClient_CoopOwnOn()) { sWhat = "Свой корабль"; }
+		}
+		if (!bShipPos && bNetClientInGame)
+		{
+			rMe = NetClient_GetClient(wClientID);
+			bShipPos = true;
+			sWhat = "Корабль";
+		}
+		if (!bShipPos && bSeaActive && !bAbordageStarted)		// COOP s75: the host (single player world) at sea: his flagship
+		{
+			rMe = GetMainCharacter();
+			bShipPos = true;
+			sWhat = "Флагман";
+		}
+		if (!bShipPos)		// COOP s75: the host (single player world) on land, in the cabin or on a deck
+		{
+			if (!IsEntity(loadedLocation)) { Log_SetStringToLog("/getmypos: вы не в игре"); return; }
+			ref mcS = GetMainCharacter();
+			GetCharacterPos(mcS, &x, &y, &z);
+			GetCharacterAy(mcS, &ay);
+			sWhat = "Герой";
+			if (CheckAttribute(mcS, "location")) { sWhat = sWhat + " (" + mcS.location + ")"; }
+		}
+	}
+	if (bShipPos)
+	{
+		if (!CheckAttribute(rMe, "Ship.Pos.x")) { Log_SetStringToLog("/getmypos: нет данных корабля"); return; }
 		x = stf(rMe.Ship.Pos.x);
 		y = stf(rMe.Ship.Pos.y);
 		z = stf(rMe.Ship.Pos.z);
 		if (CheckAttribute(rMe, "Ship.Ang.x")) { ax = stf(rMe.Ship.Ang.x); }
 		if (CheckAttribute(rMe, "Ship.Ang.y")) { ay = stf(rMe.Ship.Ang.y); }
 		if (CheckAttribute(rMe, "Ship.Ang.z")) { az = stf(rMe.Ship.Ang.z); }
-		sWhat = "Корабль";
 	}
 	// whole centimetres / thousandths of a radian: a float in a string gives 7 digits here
 	string sPos = sWhat + ": X " + NetLand_Num2(x) + ", Y " + NetLand_Num2(y) + ", Z " + NetLand_Num2(z);
@@ -888,7 +952,7 @@ string NetLand_MushAnimFile(string sSkin)
 	if (sA == "woman" || sA == "towngirl2" || sA == "Jessika" || sA == "YokoDias") { return "mush_" + sA; }
 	if (sA == "Angellica" || sA == "Danielle" || sA == "man_kvl2" || sA == "man2") { return "mush_" + sA; }
 	if (sA == "whore") { return "mush_whore"; }
-	return "";
+	return "mushketer_mp";		// COOP s49z: mushketer.ani + the dodge (Shift + RMB, parry_1..4); the single player keeps mushketer.ani
 }
 
 // COOP s30: the file of the animation of a character for the engine (the musket of such a skin), "" = none
@@ -935,6 +999,8 @@ float NetLand_ModelHeight(string sModel)
 
 string NetLand_ModelFor(int wID)
 {
+	// COOP s49f: the puppet of the coop host has the skin of his hero (NSC_COOP_LAND)
+	if (bNCCoop && wID == COOP_HOST_ID) { if (CheckAttribute(&NCCoopState, "HostModel")) { return NetLand_BaseModel(NCCoopState.HostModel); } }		// s86: the twin of weapswitch -> the skin
 	if (CheckAttribute(&NCClients[wID], "LandModel")) { return NCClients[wID].LandModel; }
 
 	int iN = wID - (wID / 10) * 10 + 1;
@@ -1660,6 +1726,7 @@ int NetLand_TeamOf(int w)
 bool NetLand_IsAlly(int w)
 {
 	if (w < 0 || w >= NET_MAXPLAYERS || w == wClientID) { return false; }
+	if (bNCCoop) { if (bNCCoopFF) { return false; } return true; }		// COOP s49f: Кооп: Офицеры - the host and the officers are one side (s49g: not with "Урон от своих" of the host)
 	if (!NetLand_TeamGame()) { return false; }
 	return NetLand_TeamOf(w) == NetLand_TeamOf(wClientID);
 }
@@ -2235,6 +2302,7 @@ void NetClient_OnLand(int iMsg)
 		case NSC_LAND_BOARD_START:	NetBoard_OnStart(iMsg);		break;		// COOP s37: the real boarding (net\Board.c)
 		case NSC_LAND_BOARD_END:	NetBoard_OnEnd(iMsg);		break;
 		case NSC_LAND_NPCHIT_R:		NetLand_OnNpcHit(iMsg);		break;		// COOP s38: an NPC of the host has hit us (net\LandNpc.c)
+		case NSC_LAND_NPCDMG_R:		NetLand_OnNpcDmgR(iMsg);	break;		// COOP s73: a blow on a copy of our NPC (we lead an own coop location)
 	}
 }
 
@@ -2251,7 +2319,12 @@ void NetLand_OnStart(int iMsg)
 	iNoPistol = iNoPistol - iPistolReload * 2;
 	sNetLandWeather = NMGetString(iMsg);
 	int iLandTimeLeft = NMGetDword(iMsg);		// COOP: team duel: ms to the end of the match (0 = no limit)
+	NetLand_StartLocal(sLoc, iSpawn, iRespawn, iRespawnSec, iNoPistol, iPistolReload, iLandTimeLeft);
+}
 
+// COOP s49f: the start of a duel: NSC_LAND_START of the server, or the location of the coop host (net\coop\CoopClient.c)
+void NetLand_StartLocal(string sLoc, int iSpawn, int iRespawn, int iRespawnSec, int iNoPistol, int iPistolReload, int iLandTimeLeft)
+{
 	if (bNetLandActive) { return; }
 	// COOP s27: a location of TDM (LandTdm.c) is put into its slot first
 	if (NetTdm_IsKey(sLoc))
@@ -2277,6 +2350,8 @@ void NetLand_OnStart(int iMsg)
 	}
 
 	bNetLandActive = true;
+	DeleteAttribute(&Characters[GetMainCharacterIndex()], "CoopGunCh");		// s88: a new location: the guns full
+	Characters[GetMainCharacterIndex()].CoopGunNew = 1;
 	bNetLandLocReady = false;
 	bNetLandDead = false;
 	sNetLandLoc = sLoc;
@@ -2331,6 +2406,10 @@ void NetLand_OnStart(int iMsg)
 	SetEventHandler("NetLand_PredEnd", "NetLand_PredEnd", 0);
 	SetEventHandler("NetLand_AttRes", "NetLand_AttRes", 0);
 	SetEventHandler("NetLand_ReactCheck", "NetLand_ReactCheck", 0);
+	SetEventHandler("NetLand_CounterChk", "NetLand_CounterChk", 0);		// COOP s50m
+	SetEventHandler("NetLand_PupReplay", "NetLand_PupReplay", 0);		// COOP s50n
+	SetEventHandler("NetClient_CoopBeltFix", "NetClient_CoopBeltFix", 0);		// COOP s87
+	SetEventHandler("NetLand_NpcRagEv", "NetLand_NpcRagEv", 0);		// COOP s87: the ragdoll of a dead NPC copy (net\LandNpc.c)
 	SetEventHandler("NetLand_PupReactCheck", "NetLand_PupReactCheck", 0);
 	SetEventHandler("NetLand_SkipPoll", "NetLand_SkipPoll", 0);
 	SetEventHandler("NetLand_PreBlock", "NetLand_PreBlock", 0);
@@ -2464,8 +2543,14 @@ void NetLand_ApplyWeather()
 	Trace("COOP: land weather " + sNetLandWeather + " is unknown");
 }
 
+// COOP s50f: the boat of the coop host at the shore (NET_LANDADM_BOAT): 1 + the nation of the host, the location it is for
+int iNetCoopBoat = 0;
+string sNetCoopBoatLoc = "";
+bool bNetCoopBoatMade = false;
+
 void NetLand_Load()
 {
+	bNetCoopBoatMade = false;		// COOP s50f: the location is made anew
 	NetLand_ApplyWeather();
 	int iGen = GetEventData();
 	if (iGen != iNetLandGen || !bNetLandActive) { return; }
@@ -2517,6 +2602,14 @@ void NetLand_Load()
 				sLocator = arFirst.name;
 			}
 		}
+	}
+	bNCCoopDoorEntry = false;		// COOP s77
+	if (bNCCoop && sNCCoopSoloLct != "")		// COOP s70: the door we went through (net\coop\CoopClient.c NetClient_CoopSolo)
+	{
+		bNCCoopDoorEntry = true;		// COOP s77: NetLand_AfterLoad leaves us at the door
+		sGroup = "reload";
+		sLocator = sNCCoopSoloLct;
+		sNCCoopSoloLct = "";
 	}
 	sNetLandEntryGroup = sGroup;
 	sNetLandEntryLocator = sLocator;
@@ -2636,7 +2729,9 @@ void NetLand_AfterLoad()
 
 	ref mc = GetMainCharacter();
 	bNetLandLocReady = true;
+	if (bNCCoop) { Trace("COOP s52: the location " + sNetLandLoc + " is ready at " + Net_GetTickCount()); }		// the time of the icons of the HUD
 	NetLand_FixEntry();
+	NetLand_CoopBoat();		// COOP s50f
 	if (!CheckAttribute(mc, "BaseNation")) { mc.BaseNation = PIRATE; }
 	// "SetBlockHold" 2 empties the table of the characters that hold the block (the old location has gone); an old dll does not
 	// know the message and answers 0: then the block of a puppet is resolved by the script as before
@@ -2660,12 +2755,17 @@ void NetLand_AfterLoad()
 	if (!bNetLandRespawnLoad) { NetLand_TownGroupsCalm(); Trace("COOP: land the town groups start calm"); }	// COOP s46n
 	LAi_group_SetRelation(NET_LAND_GROUP, LAI_GROUP_PLAYER, LAI_GROUP_ENEMY);
 	LAi_group_SetRelation(NET_LAND_GROUP_ALLY, LAI_GROUP_PLAYER, LAI_GROUP_FRIEND);		// COOP: team duel
-	NetLand_TeleportToSpawn(mc, iNetLandSpawn);
+	// COOP s77: a coop player who came in through a door stays at it (the first goto of a town is at its pier: out of the store
+	// he stood there)
+	bool bCoopAtDoor = false;
+	if (bNCCoop) { bCoopAtDoor = bNCCoopDoorEntry; }
+	bNCCoopDoorEntry = false;
+	if (!bCoopAtDoor) { NetLand_TeleportToSpawn(mc, iNetLandSpawn); }
 	NetLand_BotsAfterLoad();
 	NetLand_NpcAfterLoad();		// COOP s35: the NPC of the host
 	NetLand_UnderwaterClean(mc);
 
-	if (!bNetLandRespawnLoad) { Log_SetStringToLog(LanguageConvertString(iLangNetClient, "Net_LandStart")); }
+	if (!bNetLandRespawnLoad) { if (!bNCCoop) { Log_SetStringToLog(LanguageConvertString(iLangNetClient, "Net_LandStart")); } }		// COOP s79: no duel hint in the coop
 	else { Log_SetStringToLog(LanguageConvertString(iLangNetClient, "Net_LandRespawned")); }
 	PostEvent("NetLand_Tick", NET_LAND_TICK, "l", iNetLandGen);
 	PostEvent("NetLand_Smooth", NET_LAND_SMOOTH, "l", iNetLandGen);
@@ -2769,6 +2869,8 @@ void NetLand_ClientStop()
 	DelEventHandler("NetLand_PredEnd", "NetLand_PredEnd");
 	DelEventHandler("NetLand_AttRes", "NetLand_AttRes");
 	DelEventHandler("NetLand_ReactCheck", "NetLand_ReactCheck");
+	DelEventHandler("NetLand_CounterChk", "NetLand_CounterChk");		// COOP s50m
+	DelEventHandler("NetLand_PupReplay", "NetLand_PupReplay");		// COOP s50n
 	DelEventHandler("NetLand_PupReactCheck", "NetLand_PupReactCheck");
 	DelEventHandler("NetLand_SkipPoll", "NetLand_SkipPoll");
 	DelEventHandler("NetLand_PreBlock", "NetLand_PreBlock");
@@ -2795,6 +2897,7 @@ void NetLand_ClientStop()
 		ChangeCharacterAddressGroup(&Characters[iChr], "none", "", "");
 	}
 
+	ResetSound();		// COOP s66: the sounds of the old location go (the reload of single player does it, interface\interface.c)
 	if (IsEntity(loadedLocation)) { UnloadLocation(loadedLocation); }
 
 	// the location and the single player hero as they were
@@ -2881,6 +2984,9 @@ void NetLand_AnimSample(ref mc, int iNow)
 		iFB = 0;
 	}
 	if (!bNetLandAnimOk && !bNetLandFStateOk) { return; }
+	// COOP s50n: the byte carries the number of the swing of our hero (NetLand_BlowTrack): the same blow again is seen
+	NetLand_BlowTrack(mc, sA0, sA2, iNow);
+	iFB = iNetLandBlowN;
 	bool bChanged = false;
 	// the hit that has come to our hero goes back to its attacker when the reaction (or the block, the dodge) shows already: an
 	// animation sent before that is old for him, his blow breaks it here
@@ -2960,6 +3066,22 @@ void NetLand_OnAnim(int iMsg)
 			if (iCur14 == 13) { NetLand_SetFState(ch, 14, 0); }
 		}
 	}
+	// COOP s49l: Кооп: Офицеры - the host counts his blows (the byte of the variant, net\coop\CoopHostLand.c): the same blow again
+	// COOP s50n: every player counts the swings of his hero (NetLand_BlowTrack; 0 = an old version): a newer number only (a late
+	// packet is not a new swing)
+	bool bCoopBlowNew = false;
+	if (iHSb != 0)
+	{
+		int iOldBlowV = -1;
+		if (CheckAttribute(ch, "CoopBlowV")) { iOldBlowV = sti(ch.CoopBlowV); }
+		ch.CoopBlowV = iHSb;
+		if (iOldBlowV >= 0)
+		{
+			int iBlowD = iHSb - iOldBlowV;
+			if (iBlowD < 0) { iBlowD = iBlowD + 250; }
+			if (iBlowD >= 1 && iBlowD <= 120) { bCoopBlowNew = true; }
+		}
+	}
 	if (!CheckAttribute(ch, "NetLandAnimSync")) { return; }
 	if (sti(ch.NetLandAnimSync) != 1) { return; }
 	// the fight state machine of the puppet is asked for the state of the hero's (a block, a parry, a hop, a blow...). Until
@@ -3020,7 +3142,14 @@ void NetLand_OnAnim(int iMsg)
 	string sCur = "";
 	if (CheckAttribute(ch, "NetLandAnimCur")) { sCur = ch.NetLandAnimCur; }
 	ch.NetLandAnimLast = sPick;
-	if (sPick == sCur) { return; }
+	// COOP s49l: the same blow of the coop host again: from its start. s50n: of every player, past the checks below: "" now, the
+	// name the next frame (NetLand_PupReplay: in one frame the game may keep the old swing on)
+	bool bBlowAgain = false;
+	if (bCoopBlowNew && sPick == sCur)
+	{
+		if (findSubStr(sPick, "attack_", 0) == 0) { bBlowAgain = true; }
+	}
+	if (sPick == sCur && !bBlowAgain) { return; }
 	if (CheckAttribute(ch, "NetLandBlkPose")) { if (sti(ch.NetLandBlkPose) == 1) { return; } }
 	NetLand_PuppetHoldBlock(ch, Net_GetTickCount());
 	if (CheckAttribute(ch, "NetLandHold")) { if (sti(ch.NetLandHold) == 1) { return; } }
@@ -3074,6 +3203,30 @@ void NetLand_OnAnim(int iMsg)
 			}
 		}
 	}
+	if (bBlowAgain)
+	{
+		CharacterPlayAction(ch, "");
+		ch.NetLandAnimCur = "";
+		iNetLandActCounter++;
+		ch.NetLandReplayId = iNetLandActCounter;
+		ch.NetLandReplayName = sPick;
+		PostEvent("NetLand_PupReplay", 1, "lll", iNetLandGen, iChr, iNetLandActCounter);
+		if (iNetLandBlowLog < 120) { iNetLandBlowLog++; Trace("COOP s50n: land puppet " + ch.id + " swings " + sPick + " again (the swing " + iHSb + " of its player)"); }
+		return;
+	}
+	// s91b: another variant of the stand / idle (the game of its player picks one every ~1.5 s): the game of the copy cycles its
+	// own, the name restarted the stand of the copy (the host with his saber twitched)
+	string sGmSt = NetLand_GetAnim(ch, 0);
+	bool bSameStand = false;
+	if (findSubStr(sPick, "fight stand_", 0) == 0) { if (findSubStr(sGmSt, "fight stand_", 0) == 0) { bSameStand = true; } }
+	if (findSubStr(sPick, "idle_", 0) == 0) { if (findSubStr(sGmSt, "idle_", 0) == 0) { bSameStand = true; } }
+	if (bSameStand)
+	{
+		bool bCurStand = false;
+		if (findSubStr(sCur, "fight stand_", 0) == 0) { bCurStand = true; }
+		if (findSubStr(sCur, "idle_", 0) == 0) { bCurStand = true; }
+		if (bCurStand) { ch.NetLandAnimCur = sPick; return; }
+	}
 	NetLand_PuppetPlayName(ch, iChr, sPick);
 }
 
@@ -3097,6 +3250,7 @@ bool NetLand_IsActionName(string sA)
 	if (findSubStr(sA, "recoil", 0) == 0) { return true; }
 	if (findSubStr(sA, "parry_", 0) == 0) { return true; }
 	if (findSubStr(sA, "Shot", 0) == 0) { return true; }
+	if (findSubStr(sA, "ns_shot", 0) == 0) { return true; }		// s88: the aim shot of the mod "newshoot"
 	if (findSubStr(sA, "block", 0) == 0) { return true; }
 	return false;
 }
@@ -3107,6 +3261,35 @@ void NetLand_PuppetPlayName(ref ch, int iChr, string sPick)
 	string sCur = "";
 	if (CheckAttribute(ch, "NetLandAnimCur")) { sCur = ch.NetLandAnimCur; }
 	int iNowA = Net_GetTickCount();
+	// s90d: the name "jump" / "fall" sent again just before its player landed comes after the landing of the copy: it jumped
+	// a second time. 0.7 s after a landing (or while the game lands it by itself) it is nothing
+	if (sPick == "jump" || sPick == "fall")
+	{
+		// s91: 350 ms only (a new jump right after a landing is a real one); a landing the game made itself counts from now
+		int iFallAgo = 100000;
+		if (CheckAttribute(ch, "NetLandFallAt")) { iFallAgo = iNowA - sti(ch.NetLandFallAt); }
+		if (iFallAgo < 0) { iFallAgo = 100000; }
+		if (iFallAgo > 2000) { if (NetLand_GetAnim(ch, 0) == "fall_land") { ch.NetLandFallAt = iNowA; return; } }
+		if (iFallAgo < 350) { return; }
+	}
+	if (sPick == "fall_land") { ch.NetLandFallAt = iNowA; }
+	// s89b: the game goes on from [jump] to [fall_land] by itself (the mod "jump"): the landing that plays already is not
+	// started again (the host landed twice on the screen of a player)
+	if (sPick == "fall_land" && NetLand_GetAnim(ch, 0) == "fall_land") { ch.NetLandAnimCur = sPick; ch.NetLandAnimAt = iNowA; return; }
+	// s90: the landing only from the air (the game lands the copy by itself at the end of [jump]: its short fall_land was over
+	// when the landing of JumpLandAt / of the name came, and the copy landed a second time)
+	if (sPick == "fall_land")
+	{
+		string sAirA = NetLand_GetAnim(ch, 0);
+		if (sAirA != "jump" && sAirA != "fall") { ch.NetLandAnimCur = sPick; ch.NetLandAnimAt = iNowA; return; }
+	}
+	// s89: the landing that NetLand_PupJumpTick has played already
+	if (sPick == "fall_land" && sCur == "fall_land" && CheckAttribute(ch, "NetLandJumpLandAt"))
+	{
+		int iJLAgo = iNowA - sti(ch.NetLandJumpLandAt);
+		DeleteAttribute(ch, "NetLandJumpLandAt");
+		if (iJLAgo >= 0 && iJLAgo < 1500) { return; }
+	}
 	// a swimmer (NetSwim 1: the game knows it swims) gets the animation of the swim from the game itself: the swim of its
 	// player played by name over the game's own one may be what jerked (/swim 1 plays it by name again)
 	if (iNetLandSwimPlay == 0 && findSubStr(sPick, "wim", 0) >= 0)
@@ -3122,7 +3305,16 @@ void NetLand_PuppetPlayName(ref ch, int iChr, string sPick)
 	DeleteAttribute(ch, "NetLandClearId");
 	if (sCur != "" && NetLand_OneShot(sCur) && CheckAttribute(ch, "NetLandAnimAt")) { NetLand_LearnAnimDur(sCur, iNowA - sti(ch.NetLandAnimAt)); }
 	// the shot is over: the state machine of the puppet is reset, the game puts the pistol away and the blade back
-	if (findSubStr(sCur, "hot", 0) >= 0 && findSubStr(sPick, "hot", 0) < 0) { NetLand_SetFState(ch, 0, 0); }
+	// s88: not after the aim shot of "newshoot" (ns_shot_*): the reset put the saber into the hand of the copy in the aim
+	if (findSubStr(sCur, "hot", 0) >= 0 && findSubStr(sPick, "hot", 0) < 0 && findSubStr(sCur, "ns_", 0) != 0) { NetLand_SetFState(ch, 0, 0); }
+	// s86: the aim / reload of the mod "newshoot": the pistol in the hand of the copy, the saber on the belt
+	bool bNsNew = false;
+	bool bNsOld = false;
+	if (findSubStr(sPick, "ns_", 0) == 0) { bNsNew = true; }
+	if (findSubStr(sCur, "ns_", 0) == 0) { bNsOld = true; }
+	if (bNsNew && !bNsOld) { NetLand_PupNsHand(ch, true); }
+	if (!bNsNew && bNsOld) { NetLand_PupNsHand(ch, false); }
+	if (iNetLandAnimTrc < 1500) { iNetLandAnimTrc++; Trace("PUPA: " + ch.id + " " + sCur + " -> " + sPick + " (game " + NetLand_GetAnim(ch, 0) + ") at " + iNowA); }		// COOP s90e
 	ch.NetLandAnimAt = iNowA;
 	ch.NetLandAnimCur = sPick;
 	CharacterPlayAction(ch, sPick);
@@ -3139,8 +3331,10 @@ void NetLand_PuppetPlayName(ref ch, int iChr, string sPick)
 			PostEvent("NetLand_AnimClear", iClearAt, "lll", iNetLandGen, iChr, iNetLandActCounter);
 		}
 	}
+	if (findSubStr(sPick, "ns_shot", 0) == 0) { NetLand_NsSmoke(ch, sPick); }		// s88
 	// a shot: the pistol stays in the hand of the puppet when the shot is over: the weapons are put on again by a timer
-	if (findSubStr(sPick, "hot", 0) >= 0)
+	// s88: not the aim shot of "newshoot": the copy aims on, the reset drew its saber
+	if (findSubStr(sPick, "hot", 0) >= 0 && findSubStr(sPick, "ns_", 0) != 0)
 	{
 		iNetLandActCounter++;
 		ch.NetLandRearmId = iNetLandActCounter;
@@ -3180,6 +3374,103 @@ void NetLand_Rearm()
 	if (iTry < 100) { PostEvent("NetLand_Rearm", 800, "llll", iNetLandGen, iChr, iId, 100); }
 }
 
+// s86: the hands of a copy for the aim of the mod "newshoot" (bAim) and after it; a musketeer holds his musket himself
+void NetLand_PupNsHand(ref ch, bool bAim)
+{
+	if (!IsEntity(ch)) { return; }
+	if (CheckAttribute(ch, "model.animation")) { if (ch.model.animation == "mushketer") { return; } }
+	if (bAim)
+	{
+		SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 100);
+		SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 0);
+		ch.NetLandNsBeltAt = Net_GetTickCount();		// s87: NetLand_PupNsTick
+		DeleteAttribute(ch, "NetLandNsEndAt");
+		return;
+	}
+	DeleteAttribute(ch, "NetLandNsBeltAt");
+	SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 1);
+	// s89: the saber into the hand only when the fight goes on (NetLand_PupNsTick, 400 ms later): the end of the pistol mode
+	// out of the fight comes in the packet of the position after this name: the saber was put into the hand, then sheathed
+	ch.NetLandNsEndAt = Net_GetTickCount();
+}
+
+// s87: the saber of the copy stays on the belt in the aim / reload of "newshoot" (a draw animation begun before put it into
+// the hand later): the belt again every 150 ms over the first second
+void NetLand_PupNsTick(ref ch, int iNow)
+{
+	if (CheckAttribute(ch, "NetLandNsEndAt") && CheckAttribute(ch, "model.animation"))		// s89b: not a musketeer
+	{
+		if (ch.model.animation == "mushketer") { DeleteAttribute(ch, "NetLandNsEndAt"); }
+	}
+	if (CheckAttribute(ch, "NetLandNsEndAt") && !NetLand_PupNsNow(ch))		// s89: after the aim
+	{
+		int iEndAgo = iNow - sti(ch.NetLandNsEndAt);
+		bool bFmE = false;
+		if (SendMessage(ch, "ls", MSG_CHARACTER_EX_MSG, "IsFightMode") != 0) { bFmE = true; }
+		if (iEndAgo < 0 || iEndAgo > 2000) { DeleteAttribute(ch, "NetLandNsEndAt"); }
+		else
+		{
+			if (bFmE)
+			{
+				if (iEndAgo >= 400)
+				{
+					SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 101);
+					DeleteAttribute(ch, "NetLandNsEndAt");
+				}
+			}
+			else
+			{
+				int iEndS = 1000;
+				if (CheckAttribute(ch, "NetLandNsEndSent")) { iEndS = iNow - sti(ch.NetLandNsEndSent); }
+				if (iEndS < 0 || iEndS >= 150)
+				{
+					ch.NetLandNsEndSent = iNow;
+					SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 100);
+					SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 1);
+				}
+			}
+		}
+	}
+	if (!CheckAttribute(ch, "NetLandNsBeltAt")) { return; }
+	string sNsCur = "";
+	if (CheckAttribute(ch, "NetLandAnimCur")) { sNsCur = ch.NetLandAnimCur; }
+	if (findSubStr(sNsCur, "ns_", 0) != 0) { DeleteAttribute(ch, "NetLandNsBeltAt"); return; }
+	// s88: all the aim long (every 500 ms after the first second): the saber of the copy came back into the hand later
+	int iNsAgo = iNow - sti(ch.NetLandNsBeltAt);
+	int iNsStep = 150;
+	if (iNsAgo < 0 || iNsAgo > 1000) { iNsStep = 500; }
+	if (CheckAttribute(ch, "NetLandNsBeltSent")) { int iNsS = iNow - sti(ch.NetLandNsBeltSent); if (iNsS >= 0 && iNsS < iNsStep) { return; } }
+	ch.NetLandNsBeltSent = iNow;
+	SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 100);
+	SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 0);
+}
+
+// s88: the aim shot of the mod "newshoot" on a copy: the game fires only for a hero in its own shot state, the copy plays the
+// animation alone (its sound is an event of the animation, the smoke was missing). The smoke of the gun of the game (the
+// particles "gunfire" of blade.dll) in front of the copy, raised / lowered by the pitch of the shot (u2 u1 0 d1 d2)
+void NetLand_NsSmoke(ref ch, string sA)
+{
+	if (!IsEntity(ch)) { return; }
+	float fSX = 0.0;
+	float fSY = 0.0;
+	float fSZ = 0.0;
+	if (!GetCharacterPos(ch, &fSX, &fSY, &fSZ)) { return; }
+	float fSAy = 0.0;
+	GetCharacterAy(ch, &fSAy);
+	float fFwd = 0.6;
+	float fUp = 1.45;
+	if (findSubStr(sA, "ns_shot_m", 0) == 0) { fFwd = 1.15; fUp = 1.5; }
+	float fPitch = 0.0;
+	if (findSubStr(sA, "u2", 0) >= 0) { fPitch = 0.5; }
+	if (findSubStr(sA, "u1", 0) >= 0) { fPitch = 0.25; }
+	if (findSubStr(sA, "d1", 0) >= 0) { fPitch = -0.25; }
+	if (findSubStr(sA, "d2", 0) >= 0) { fPitch = -0.5; }
+	float fHor = fFwd * cos(fPitch);
+	fUp = fUp + fFwd * sin(fPitch);
+	CreateParticleSystem("gunfire", fSX + sin(fSAy) * fHor, fSY + fUp, fSZ + cos(fSAy) * fHor, 0.0 - fPitch, fSAy, 0.0, 0);
+	if (iNetLandPupLog < 60) { iNetLandPupLog++; Trace("COOP s88: land copy " + ch.id + " fires " + sA + ": the smoke of its gun"); }
+}
+
 // animations that play once (the puppet plays an action until the next one comes, so it starts the cycle again meanwhile)
 bool NetLand_OneShot(string sA)
 {
@@ -3191,6 +3482,11 @@ bool NetLand_OneShot(string sA)
 	if (findSubStr(sA, "Recoil", 0) == 0) { return true; }
 	if (findSubStr(sA, "recoil", 0) == 0) { return true; }
 	if (findSubStr(sA, "Shot", 0) == 0) { return true; }
+	// s53: the sword out / in (man.ani "Normal to fight", "Fight to normal"): the sheath was played a second time from its start
+	if (sA == "Fight to normal" || sA == "Normal to fight") { return true; }
+	if (sA == "fight to normal" || sA == "normal to fight") { return true; }
+	// s86 (mod "jump"): the landing played again and again until the next name came (the hero "got up 3 times")
+	if (sA == "jump" || sA == "fall_land" || sA == "fall_water") { return true; }
 	return false;
 }
 
@@ -3227,6 +3523,7 @@ void NetLand_AnimClear()
 	if (!CheckAttribute(ch, "NetLandClearId")) { return; }
 	if (sti(ch.NetLandClearId) != iId) { return; }		// a newer animation has its own timer
 	if (CheckAttribute(ch, "NetLandDead")) { if (sti(ch.NetLandDead)) { return; } }
+	if (iNetLandAnimTrc < 1500) { iNetLandAnimTrc++; Trace("PUPA: " + ch.id + " clear (game " + NetLand_GetAnim(ch, 0) + ") at " + Net_GetTickCount()); }		// COOP s90e
 	CharacterPlayAction(ch, "");
 }
 
@@ -3341,6 +3638,7 @@ void NetLand_CtrlOn()
 	string sCtl = GetEventData();
 	if (sCtl == "ChrBlock") { bNetLandBlockHeld = true; iNetLandBlockRelAt = 0; }
 	if (sCtl == "ChrRun") { bNetLandRunHeld = true; }
+	if (sCtl == "ChrAttackChoseBase") { iNetLandChoseAt = Net_GetTickCount(); }		// COOP s49y
 	// COOP s30: the chat on land is Y / T like at sea (controls\init_pc.c maps them to the land groups too,
 	// client\OnChat.c NetClient_ChatControlActivation opens the line); G is not the chat any more
 	if (!bNetLandActive || bNetLandDead) { return; }
@@ -3352,6 +3650,11 @@ void NetLand_CtrlOn()
 	if (findSubStr(sCtl, "Chr", 0) == 0)
 	{
 		Trace("COOP: land control " + sCtl);
+	}
+	if (sCtl == "ChrAction")		// COOP s50j: the action key gets a dead friend up too
+	{
+		if (iNetCoopRevT >= 0) { NetLand_CoopRevKey(); }
+		else { NetClient_CoopDlgKey(); }		// COOP s68: or talks to an NPC of the host in his name
 	}
 	// Shift + RMB: the hop back / parry of the hero. The others must see it, it is not a swing of the sword.
 	if (sCtl == "ChrParry")
@@ -3457,6 +3760,27 @@ bool NetLand_StunGate(aref attack)
 	return false;
 }
 
+// COOP s49y: Shift + RMB is the dodge (controls\controls.c: ChrAttackChoseBase -> ChrAttackBase = ChrParry; RMB alone =
+// ChrAttackForce2). Shift pressed while SPACE held the block, the block let go, RMB: the tree gave ChrAttackForce2 and right after
+// it ChrParry, the game began the force swing and the dodge was lost (logs 9:48: three times, twice the NPC hit then). A force
+// swing of our hero while Shift is down is not taken (Loc_ai\LAi_fightparams.c LAi_ChrAttackAction): the ChrParry dodges
+bool NetLand_ParryGate(aref attack, string sType)
+{
+	if (!bNetLandActive || bNetLandDead) { return false; }
+	if (sType != "force") { return false; }
+	if (sti(attack.index) != GetMainCharacterIndex()) { return false; }
+	if (!bNetLandRunHeld) { return false; }
+	if (iNetLandChoseAt == 0) { return false; }
+	int iChoseAgo = Net_GetTickCount() - iNetLandChoseAt;
+	if (iChoseAgo < 0 || iChoseAgo > NET_LAND_CHOSE_MS) { return false; }
+	if (iNetLandParryGateLog < 40)
+	{
+		iNetLandParryGateLog++;
+		Trace("COOP s49y: land the force swing with Shift down is not taken (Shift went down " + iChoseAgo + " ms ago): the dodge comes");
+	}
+	return true;
+}
+
 // the fight controls of our hero are locked by the engine itself (the same LockControl that freezes the controls in a dialog)
 void NetLand_LockFight(int iLvl)
 {
@@ -3510,7 +3834,7 @@ void NetLand_Tick()
 		float fHPNow = LAi_GetCharacterHP(mc);
 		float fHPMaxNow = LAi_GetCharacterMaxHP(mc);
 		// a bot (the game's own damage) has taken the last health: the hero is immortal, the death is ours
-		if (!bNetLandDead && fHPNow < 1.0 && iNetLandProtectUntil - iNow <= 0) { NetLand_LocalDie(DST_INVALID); }
+		if (!bNetLandDead && fHPNow < 1.0 && !NetLand_Protected()) { NetLand_LocalDie(DST_INVALID); }
 		NetLand_PoisonTick(mc, iNow);
 		NetLand_KeepSpeed(iNow);
 		int iHP = makeint(fHPNow);
@@ -3574,6 +3898,7 @@ void NetLand_Tick()
 		if (fNetLandSpEMA > NET_LAND_RUN_SPEED) { iFlags = iFlags + 8; }
 		NetLand_AnimSample(mc, iNow);
 		NetLand_MushHandTick(mc, iNow);
+		NetLand_CoopChargeTick(mc, iNow);		// s89
 		if (bNetLandAnimOk) { iFlags = iFlags + 64; }
 	if (bNetLandFStateOk) { iFlags = iFlags + 128; }
 		// W / S: the keys that are down now (the walk is played by them, also against a wall)
@@ -3816,6 +4141,7 @@ void NetLand_ArmThaw()
 // ChrFgtActApply: only when the start of the swing was not announced (a game that does not ask ChrAttackAction)
 void NetLand_OnLocalActionLate(aref chr, int iAct)
 {
+	NetLand_BlowApplied(chr, iAct);		// COOP s50n: the swing that the game applies is counted (NetLand_BlowTrack)
 	if (iAct <= 0) { return; }		// not a swing (hit_parry ...)
 	int iNow = Net_GetTickCount();
 	if (iNetLandCleanStart != 0)
@@ -4026,6 +4352,15 @@ bool NetLand_BladeHit(aref attack, aref enemy, string attackType, bool isBlocked
 		NetLand_NpcHitHost(attack, fHC, fHB, bHBlk, 0);
 		return true;
 	}
+	// COOP s49n: the copy of an NPC of the host has touched our hero: the blow of the host (NSC_LAND_NPCHIT_R) is taken now, with
+	// the block that the game has just found (the host is ahead: his hit came while the copy only began to swing)
+	if (NetLand_IsOurHero(enemy) && CheckAttribute(attack, "NetLandNpcPup"))
+	{
+		bool bCpyBlk = isBlocked;
+		if (attackType == "break") { bCpyBlk = false; }
+		NetLand_NpcCopyTouch(bCpyBlk);
+		return true;
+	}
 	int wVictim = NetLand_PuppetID(enemy);
 	// COOP s38: an NPC of the host (a soldier, a citizen) hits the puppet of a player: the damage goes to him (net\LandNpc.c)
 	if (wVictim != DST_INVALID && NetLand_NpcIsLocalNpc(attack))
@@ -4160,6 +4495,7 @@ bool NetLand_BladeHit(aref attack, aref enemy, string attackType, bool isBlocked
 		rPupH.NetLandPHitSeq = iNetLandHitSeq;
 		rPupH.NetLandPHitAt = Net_GetTickCount();
 		rPupH.NetLandPHitAck = 0;
+		if (bNCCoop) { NCClients[wVictim].LandRaceAt = Net_GetTickCount(); }		// COOP s50m: NetLand_RaceMiss
 		// the reaction that its player plays for this blow
 		rPupH.NetLandPHitName = "hit_attack_" + iHitV;
 		if (SendMessage(rPupH, "ls", MSG_CHARACTER_EX_MSG, "IsFightMode") == 0) { rPupH.NetLandPHitName = "HitNoFight"; }
@@ -4204,6 +4540,18 @@ bool NetLand_FireHit(aref attack, aref enemy, float kDist)
 			if (rand(10000) <= fCpP * 10000)
 			{
 				float fCpyS = LAi_GunCalcDamage(attack, enemy);
+				// s87: the head shot of the mod "newshoot" (it names the one hit in the head: attack.ns_headidx): x2 as its
+				// NS_HeadK in single player (the damage of the copy is ours, the host takes it as it is)
+				if (CheckAttribute(attack, "ns_headidx"))
+				{
+					if (sti(attack.ns_headidx) == sti(enemy.index))
+					{
+						fCpyS = fCpyS * 2.0;
+						Log_Info("Попадание в голову!");
+						Trace("COOP s87: land our head shot at the NPC copy " + enemy.id + ": " + fCpyS);
+					}
+					DeleteAttribute(attack, "ns_headidx");
+				}
 				NetLand_NpcHitCopy(enemy, fCpyS, 1);
 			}
 		}
@@ -4219,6 +4567,7 @@ bool NetLand_FireHit(aref attack, aref enemy, float kDist)
 	if (NetLand_ArmorStopsShot(enemy)) { Trace("COOP: land the shot stops on the cuirass of " + wVictim); return true; }
 	float fShot = LAi_GunCalcDamage(attack, enemy);
 	NetLand_SendHit(wVictim, fShot, fShot, 1, 0);
+	if (bNCCoop) { NCClients[wVictim].LandRaceAt = Net_GetTickCount(); }		// COOP s50m: NetLand_RaceMiss
 	return true;
 }
 
@@ -4342,6 +4691,16 @@ void NetLand_ApplyHit(int wAttacker, int iDmg, int iDmgB, int iKind, int iView)
 	int iPkL = NetLand_GetFState(mc);
 	Trace("COOP: land hit from " + wAttacker + " dmg " + iDmg + "/" + iDmgB + " kind " + iKind + " seen " + iView + " own " + iOwn + " result " + iRes + " state " + (iPkL - (iPkL / 256) * 256) + " keyheld " + bNetLandBlockHeld + " hp " + LAi_GetCharacterHP(mc));
 
+	// COOP s50m: his blow came right after our clean hit on him: it went through his hit reaction (both blows were on the way
+	// at once). A miss, as the host does with a blow of a player after his own clean hit (net\coop\CoopHostLand.c)
+	if (iRes == NET_LANDRES_HIT)
+	{
+		if (NetLand_RaceMiss(wAttacker))
+		{
+			NetLand_SendHitRes(wAttacker, NET_LANDRES_MISS);
+			return;
+		}
+	}
 	if (iRes == NET_LANDRES_PARRY)
 	{
 		// the dodge: no damage; the attacker is thrown back on his screen (and so on ours: his animation comes here)
@@ -4436,6 +4795,8 @@ void NetLand_HeroCounter()
 	NetLand_SetFState(mc, 6, iVar - 1);
 	int iPk2 = NetLand_GetFState(mc);
 	Trace("COOP: land hero counter blow attack_feintc_" + iVar + ", state " + iCur + " -> " + (iPk2 - (iPk2 / 256) * 256));
+	iNetLandCounterId++;
+	PostEvent("NetLand_CounterChk", 90, "ll", iNetLandGen, iNetLandCounterId);		// COOP s50m
 }
 
 // a reaction of our hero by the game's own fight state (8 a hit, 10 thrown back by a dodge, 12 a shot, 14 a blow in the block,
@@ -4871,6 +5232,9 @@ void NetLand_LocalDie(int wKiller)
 	NetClient_LandSend(iSMsg, true);
 	NMDelete(iSMsg);
 
+	// COOP s49h: Кооп: Офицеры - the officer comes back in the next location of the host
+	// s50l: since s50i the dead player stays dead in the next locations too: only a healing potion gets him up
+	if (bNCCoop) { Log_SetStringToLog("Вы пали в бою. Не выходите из игры: поднять вас можно только лечебным зельем - это может сделать хост или другой игрок."); return; }
 	if (iNetLandRespawn) { NetClient_LogMessageNum("Net_RespawnIn", iNetLandRespawnSec, 0); }
 	else { Log_SetStringToLog(LanguageConvertString(iLangNetClient, "Net_LandYouDied")); }
 }
@@ -4955,7 +5319,7 @@ int NetLand_GetPuppet(int wID)
 	ChangeCharacterAddressGroup(ch, sNetLandLoc, sNetLandEntryGroup, sNetLandEntryLocator);
 	ch.NetLandCreated = Net_GetTickCount();
 	NCClients[wID].LandChr = iChr;
-	Trace("COOP: land puppet of " + wID + " is character " + iChr);
+	Trace("COOP: land puppet of " + wID + " is character " + iChr + " at " + Net_GetTickCount());
 	return iChr;
 }
 
@@ -4977,26 +5341,91 @@ void NetLand_PuppetFight(ref ch, int iOn)
 	SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "LockFightMode", 0);
 	if (iOn)
 	{
-		bool bWO = false;
-		if (ch.model.animation == "mushketer") { bWO = true; }
+		bool bWO = false;		// s87: never true (the twin "<skin>_mush" has no musket of its own: it is the gun), as single player
 		// "SetFightWOWeapon" true takes the whole weapon of the character (blade.dll: the sword AND the gun) out of the drawn
 		// layer (Location.dll: LayerDel "realize"): the musket that is the gun in the hand was gone in the fight. Only a twin
 		// model holds its musket itself
-		if (CheckAttribute(ch, "NetLandMushTie")) { if (sti(ch.NetLandMushTie) == 1) { bWO = false; } }
+		// COOP s49n: the copy of an NPC musketeer (unarmed + the musket as its gun, like single player: Loc_ai\types) fights
+		// with the musket in the hands as in single player (the types send false); true took the musket away in the fight
+		if (CheckAttribute(ch, "NetLandNpcPup")) { bWO = false; }
 		SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "SetFightWOWeapon", bWO);
 		// a musketeer holds the musket already: sending the weapons again takes it out of his hands
 		if (ch.model.animation != "mushketer") { NetLand_PuppetWeapons(ch); }
-		SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "ChangeFightMode", 1);
+		// s87: the pistol mode of the mod "newshoot": the fight mode at once, the saber is not drawn
+		bool bNsPF = false;
+		if (CheckAttribute(ch, "NetLandAnimCur")) { if (findSubStr(ch.NetLandAnimCur, "ns_", 0) == 0) { bNsPF = true; } }
+		if (bNsPF) { SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "SetFightMode", 1); }
+		else { SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "ChangeFightMode", 1); }
 		SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "LockFightMode", 1);
 	}
 	else
 	{
-		SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "ChangeFightMode", 0);
+		// s89: the end of the pistol mode of "newshoot": at once (the sheath animation showed the saber in the hand)
+		bool bMushOffP = false;		// s89b: a musketeer has no saber: the belt messages took the musket from the hands
+		if (CheckAttribute(ch, "model.animation")) { if (ch.model.animation == "mushketer") { bMushOffP = true; } }
+		bool bNsEndP = NetLand_PupNsNow(ch);
+		if (CheckAttribute(ch, "NetLandNsEndAt")) { bNsEndP = true; }
+		if (bMushOffP) { DeleteAttribute(ch, "NetLandNsEndAt"); bNsEndP = false; }
+		if (bNsEndP)
+		{
+			SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "SetFightMode", 0);
+			SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 100);
+			SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "GunBelt", 1);
+			ch.NetLandNsEndAt = Net_GetTickCount();		// NetLand_PupNsTick puts them on the belt again a while
+		}
+		else { SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "ChangeFightMode", 0); }
+	}
+	if (iOn && CheckAttribute(ch, "NetLandAnimCur"))
+	{
+		if (findSubStr(ch.NetLandAnimCur, "ns_", 0) == 0) { NetLand_PupNsHand(ch, true); }		// s86
 	}
 	NetLand_MushHand(ch);
 	int iAfter = 0;
 	if (SendMessage(ch, "ls", MSG_CHARACTER_EX_MSG, "IsFightMode") != 0) { iAfter = 1; }
 	Trace("COOP: land puppet " + ch.id + " fight " + iOn + " (game says " + iAfter + ")");
+}
+
+// s89: the landing of a copy: the mod "jump" sees it by the height of the copy (ch.JumpLandAt); the name "fall_land" of its
+// player comes later (the landing was late and cut). It plays now; the name that comes then does not start it again
+void NetLand_PupJumpTick(ref ch, int iChr, int iNow)
+{
+	if (!CheckAttribute(ch, "JumpLandAt")) { return; }
+	int iLA = sti(ch.JumpLandAt);
+	if (CheckAttribute(ch, "NetLandJumpLand")) { if (sti(ch.NetLandJumpLand) == iLA) { return; } }
+	ch.NetLandJumpLand = iLA;
+	int iAgoL = iNow - iLA;
+	if (iAgoL < 0 || iAgoL > 300) { return; }
+	string sCurJ = "";
+	if (CheckAttribute(ch, "NetLandAnimCur")) { sCurJ = ch.NetLandAnimCur; }
+	if (sCurJ != "jump" && sCurJ != "fall") { return; }
+	NetLand_PuppetPlayName(ch, iChr, "fall_land");
+	ch.NetLandJumpLandAt = iNow;
+}
+
+// s89: the copy plays an animation of "newshoot" (the aim, the reload)
+bool NetLand_PupNsNow(ref ch)
+{
+	if (!CheckAttribute(ch, "NetLandAnimCur")) { return false; }
+	if (findSubStr(ch.NetLandAnimCur, "ns_", 0) == 0) { return true; }
+	return false;
+}
+
+// s89: the fight mode of the packet of the position: the pistol mode of "newshoot" out of the fight turns on before the name
+// of its animation comes (the packets apart): the copy drew the saber. The fight is taken 300 ms later when no "ns_" came
+void NetLand_PuppetFightP(ref ch, int iOn)
+{
+	if (iOn == 1 && !NetLand_PupNsNow(ch))
+	{
+		if (SendMessage(ch, "ls", MSG_CHARACTER_EX_MSG, "IsFightMode") == 0)
+		{
+			int iNowP = Net_GetTickCount();
+			if (!CheckAttribute(ch, "NetLandFOnAt")) { ch.NetLandFOnAt = iNowP; return; }
+			int iOnAgo = iNowP - sti(ch.NetLandFOnAt);
+			if (iOnAgo >= 0 && iOnAgo < 300) { return; }
+		}
+	}
+	DeleteAttribute(ch, "NetLandFOnAt");
+	NetLand_PuppetFight(ch, iOn);
 }
 
 // the blade and the pistol of the puppet are sent to the character again (the same messages as SetNewModelToChar)
@@ -5126,7 +5555,7 @@ void NetLand_OnState(int iMsg)
 		int iHolsterLeft = sti(ch.NetLandHolster) - Net_GetTickCount();
 		if (iHolsterLeft > 0) { bHolster = true; }
 	}
-	if (!bActing && !bHolster) { NetLand_PuppetFight(ch, iFight); }
+	if (!bActing && !bHolster) { NetLand_PuppetFightP(ch, iFight); }		// s89
 
 	// the packet is only remembered: the puppet is moved smoothly and its walk is played by NetLand_Smooth
 	int iRunA = iFlags / 8;
@@ -5748,9 +6177,13 @@ void NetLand_Smooth()
 		NetLand_PuppetHoldBlock(ch, iNow);
 		NetLand_PuppetMove(ch, iNow);
 		NetLand_MushHandTick(ch, iNow);
+		NetLand_PupNsTick(ch, iNow);		// s87
+		if (CheckAttribute(ch, "NetLandChargeN")) { ch.chr_ai.charge = makefloat(sti(ch.NetLandChargeN)); ch.chr_ai.chargeprc = "0"; }		// s89
+		NetLand_PupJumpTick(ch, iChr, iNow);		// s89
 	}
 	NetLand_BotSmooth(iNow);
 	NetLand_NpcTick(iNow);		// COOP s35
+	NetLand_CoopRevTick(iNow);		// COOP s50d
 	NetLand_SlowMeter(iNow);		// COOP s36
 	PostEvent("NetLand_Smooth", NET_LAND_SMOOTH, "l", iGen);
 }
@@ -5800,6 +6233,11 @@ void NetLand_OnHitRes(int iMsg)
 		if (iPredAgo >= 0 && iPredAgo < 1500) { iPred = sti(NCClients[wVictim].LandPred); }
 	}
 	DeleteAttribute(&NCClients[wVictim], "LandPredAt");
+	// COOP s50m: our blow did not hit him (a block, a dodge, a feint, a miss): a blow of his now does not go through a hit of
+	// ours (NetLand_RaceMiss). A miss for a clean hit shown at the touch (his game took his own blow for the first one, he was
+	// out of the reach or protected): the hit reaction of his puppet is let go
+	if (iRes != NET_LANDRES_HIT) { DeleteAttribute(&NCClients[wVictim], "LandRaceAt"); }
+	if (iRes == NET_LANDRES_MISS && iPred == 0) { NetLand_PuppetMissed(wVictim); }
 	if (iRes == NET_LANDRES_BLOCK && iPred != 1)
 	{
 		int iVChr = NetLand_GetPuppet(wVictim);
@@ -6028,6 +6466,7 @@ void NetLand_OnDead(int iMsg)
 		// the death task of the game: the body falls once and stays lying (the played action "death_1" repeated itself)
 		if (iDeadVarR < 1) { iDeadVarR = 1; }
 		NetLand_SetDeathVariant(ch, iDeadVarR);
+		NetLand_CoopDeadPos(ch);		// COOP s50j: the body tells nothing of its place after the death task
 		SetCharacterTask_Dead(ch);
 	}
 }
@@ -6054,6 +6493,7 @@ void NetLand_ReloadHero(int iSpawn)
 	// COOP s46: the copies of the NPC go out before the location goes: left with its name they were logged into the new load
 	// by the game together with the NPC of ours ("many logined characters in location") and took the places of the new copies
 	NetLand_NpcDropAll();
+	ResetSound();		// COOP s66: the sounds of the old location go (the reload of single player does it, interface\interface.c)
 	if (IsEntity(loadedLocation)) { UnloadLocation(loadedLocation); }
 	iNetLandPT = 0;
 	iNetLandLastFlags = -1;
@@ -6071,6 +6511,8 @@ void NetLand_ReloadHero(int iSpawn)
 	iNetLandParryUntil = 0;
 	iNetLandSwingBusyUntil = 0;
 	iNetLandSwingPending = 0;
+	sNetLandBlowRun = "";		// COOP s50n
+	iNetLandBlowTchAt = 0;
 	iNetLandHopAt = 0;
 	iNetLandReactId++;
 	iNetLandStunUntil = 0;
@@ -6224,7 +6666,7 @@ int NetLand_ArmorPrice(string sId)
 string NetLand_LoArmor(aref lo)
 {
 	if (!CheckAttribute(lo, "Armor")) { return ""; }
-	if (NetLand_ArmorNum(lo.Armor) < 0) { return ""; }
+	if (!NetLand_ArmorOk(lo.Armor)) { return ""; }		// s50z
 	return lo.Armor;
 }
 
@@ -6473,6 +6915,7 @@ void NetLand_LoDefaults(aref lo)
 
 void NetLand_LoInit()
 {
+	NetClient_CoopLoBack();		// COOP s50v: the net loadout after a coop game
 	aref lo;
 	makearef(lo, oNetLandLo);
 	if (!CheckAttribute(lo, "Inited"))
@@ -6496,6 +6939,7 @@ void NetLand_LoInit()
 		lo.Pot.q1 = 3;
 	}
 	if (iNetLandNoPistol) { lo.Gun = ""; }
+	NetClient_CoopLoFromProf();		// COOP s50v: the blade / the gun of the officer of the host
 	aref ld;
 	makearef(ld, oNetLandLoDefault);
 	NetLand_LoDefaults(ld);
@@ -6905,6 +7349,17 @@ float NetLand_MaxHP(ref chr, aref lo)
 void NetLand_ApplyLo(ref chr, aref lo, bool bHero, bool bFull)
 {
 	NetLand_ApplyStats(chr, lo);
+	// COOP s51: in a coop game the ammunition and the potions of our hero are the ones of the officer of the host
+	// (NetClient_CoopHeroKit), not of the net loadout; the charge of the same gun stays
+	bool bCoopKit = false;
+	if (bHero && bNCCoop) { if (CheckAttribute(lo, "CoopLo")) { bCoopKit = true; } }
+	string sCoopOldGun = "";
+	float fCoopCharge = -1.0;
+	if (bCoopKit)
+	{
+		if (CheckAttribute(chr, "equip.gun")) { sCoopOldGun = chr.equip.gun; }
+		if (CheckAttribute(chr, "chr_ai.charge")) { fCoopCharge = stf(chr.chr_ai.charge); }
+	}
 
 	DeleteAttribute(chr, "equip");
 	DeleteAttribute(chr, "items");
@@ -6962,8 +7417,11 @@ void NetLand_ApplyLo(ref chr, aref lo, bool bHero, bool bFull)
 		EquipCharacterByItem(chr, sGun);
 		if (bHero)
 		{
-			TakeNItems(chr, "bullet", sti(lo.Ammo) * 10);
-			TakeNItems(chr, "GunPowder", sti(lo.Ammo) * 10);
+			if (!bCoopKit)
+			{
+				TakeNItems(chr, "bullet", sti(lo.Ammo) * 10);
+				TakeNItems(chr, "GunPowder", sti(lo.Ammo) * 10);
+			}
 		}
 		else
 		{
@@ -6978,6 +7436,10 @@ void NetLand_ApplyLo(ref chr, aref lo, bool bHero, bool bFull)
 			if (CheckAttribute(&Items[iGunIdx], "chargeQ")) { iQ = sti(Items[iGunIdx].chargeQ); }
 		}
 		LAi_GunSetChargeQuant(chr, iQ);
+		if (bCoopKit && fCoopCharge >= 0.0)
+		{
+			if (sCoopOldGun == sGun) { chr.chr_ai.charge = fCoopCharge; }		// COOP s51
+		}
 		// the equip messages of the old model are lost when the model is made anew: the musket is put on once more
 		if (bMusket)
 		{
@@ -6985,7 +7447,14 @@ void NetLand_ApplyLo(ref chr, aref lo, bool bHero, bool bFull)
 			PostEvent("NetLand_ReEquipGun", 1500, "ls", sti(chr.index), sGun);
 		}
 	}
+	else
+	{
+		// COOP s51: no gun: the model of the old one goes too (DeleteAttribute of the equipment left it in the hand: it fired)
+		SetEquipedItemToCharacter(chr, GUN_ITEM_TYPE, "");
+		chr.chr_ai.charge = 0.0;
+	}
 	NetLand_MushHand(chr);
+	if (bMusket && bHero) { Trace("COOP s50b: land our hero holds the musket " + sGun + ": model " + chr.model + ", animation file " + Character_AnimFile(chr) + ", tie " + chr.NetLandMushTie); }
 	// COOP s38: a musketeer skin with a blade and a pistol has its twin "<skin>_blade" (NetLand_BladeModel): the equip messages
 	// of the old model are lost when the model is made anew (like the musket above): the sword and the pistol were not drawn
 	// (quest_mush_*: empty hands, eng/fra/hol/spa_mush_*: no pistol). They are put on again when the body is there
@@ -6999,7 +7468,9 @@ void NetLand_ApplyLo(ref chr, aref lo, bool bHero, bool bFull)
 		PostEvent("NetLand_ReEquipBlade", 3500, "lss", sti(chr.index), lo.Blade, sReGun);
 	}
 	NetLand_ApplyArmor(chr, lo);		// COOP: cirassId (the damage of the blows and shots at this character)
-	if (bHero)
+	if (bCoopKit) { NetClient_CoopHeroKit(chr); }		// COOP s51 (net\coop\CoopClient.c)
+	if (bCoopKit) { NetLand_CoopGunCharge(chr, sCoopOldGun, fCoopCharge); }		// s88
+	if (bHero && !bCoopKit)
 	{
 		for (int iPq=0; iPq<NET_LAND_POTS; iPq++)
 		{
@@ -7016,6 +7487,68 @@ void NetLand_ApplyLo(ref chr, aref lo, bool bHero, bool bFull)
 	}
 	LAi_SetHP(chr, fCur, fMax);
 	SetEnergyToCharacter(chr);
+}
+
+// s88: the charge of the gun of our hero in a coop game. The kit of the officer (the bullets, the powder) is given after the
+// gun: the gun was charged by 0 bullets (empty after a load and after every change of the kit). The charge is set now; the
+// gun put away keeps its charge for the next time (as weapswitch does it in single player), a new location starts full
+void NetLand_CoopGunCharge(ref chr, string sOldG, float fOldCh)
+{
+	if (CheckAttribute(chr, "CoopGunNew")) { DeleteAttribute(chr, "CoopGunNew"); }		// the first kit of the location: full
+	else { if (sOldG != "" && fOldCh >= 0.0) { chr.CoopGunCh.(sOldG) = fOldCh; } }
+	if (!CheckAttribute(chr, "equip.gun")) { return; }
+	string sGC = chr.equip.gun;
+	if (sGC == "") { return; }
+	int iQC = 1;
+	int iGiC = GetItemIndex(sGC);
+	if (iGiC >= 0) { if (CheckAttribute(&Items[iGiC], "chargeQ")) { iQC = sti(Items[iGiC].chargeQ); } }
+	LAi_GunSetChargeQuant(chr, iQC);		// the bullets and the powder are there now
+	float fMaxC = stf(chr.chr_ai.charge);
+	float fC = fMaxC;
+	if (CheckAttribute(chr, "CoopGunCh." + sGC)) { fC = stf(chr.CoopGunCh.(sGC)); }
+	if (fC > fMaxC) { fC = fMaxC; }
+	if (fC < 0.0) { fC = 0.0; }
+	chr.chr_ai.charge = fC;
+	if (fC >= makefloat(iQC)) { chr.chr_ai.chargeprc = "0"; }
+	else { chr.chr_ai.chargeprc = "1"; }
+	Trace("COOP s88: land our gun " + sGC + ": charge " + fC + " of " + iQC + " (the old gun <" + sOldG + "> " + fOldCh + ")");
+}
+
+// s89: the charges of our gun to the host (the act 9 of the items window): the officer and the HUD of the others had the
+// charge the game counted itself (it reloads by time, the reload of "newshoot" is a key): on a change, every 3 s again
+int iNetLandChargeSent = -1;
+int iNetLandChargeAt = 0;
+void NetLand_CoopChargeTick(ref mc, int iNow)
+{
+	if (!bNCCoop || !bNetClientConnected) { return; }
+	int iChS = 255;
+	if (CheckAttribute(mc, "equip.gun"))
+	{
+		if (mc.equip.gun != "" && CheckAttribute(mc, "chr_ai.charge"))
+		{
+			iChS = makeint(stf(mc.chr_ai.charge) + 0.001);
+			if (iChS < 0) { iChS = 0; }
+			if (iChS > 254) { iChS = 254; }
+		}
+	}
+	int iChAgo = iNow - iNetLandChargeAt;
+	if (iChS == iNetLandChargeSent && iChAgo >= 0 && iChAgo < 3000) { return; }
+	iNetLandChargeSent = iChS;
+	iNetLandChargeAt = iNow;
+	int iSMsg = NetClient_CoopNewMsg(NSC_COOP_ITEMACT);
+	NMAddByte(iSMsg, 9);
+	NMAddString(iSMsg, "", 24);
+	NMAddWord(iSMsg, iChS);
+	NetClient_CoopSend(iSMsg);
+}
+
+// s89: the charges of the gun of a copy as its player has them (the HUD over it): the game does not reload it by time
+void NetLand_PupCharge(ref ch, int iCh)
+{
+	if (iCh < 0 || iCh > 254) { return; }
+	ch.NetLandChargeN = iCh;
+	ch.chr_ai.charge = makefloat(iCh);
+	ch.chr_ai.chargeprc = "0";
 }
 
 // the musket in the hand of a skin without a twin, every 100 ms
@@ -7066,6 +7599,8 @@ void NetLand_ReEquipGun()
 	if (!IsEntity(chr)) { return; }
 	if (!CheckAttribute(chr, "model.animation") || chr.model.animation != "mushketer") { return; }
 	if (!CheckCharacterItem(chr, sGunID)) { return; }
+	float fReCh = -1.0;		// s87: the charge stays (the musket was full again 1.5 s after a shot)
+	if (CheckAttribute(chr, "equip.gun")) { if (chr.equip.gun == sGunID && CheckAttribute(chr, "chr_ai.charge")) { fReCh = stf(chr.chr_ai.charge); } }
 	RemoveCharacterEquip(chr, GUN_ITEM_TYPE);
 	EquipCharacterByItem(chr, sGunID);
 	NetLand_MushHand(chr);
@@ -7076,11 +7611,18 @@ void NetLand_ReEquipGun()
 		if (CheckAttribute(&Items[iGunIdx], "chargeQ")) { iQ = sti(Items[iGunIdx].chargeQ); }
 	}
 	LAi_GunSetChargeQuant(chr, iQ);
+	if (fReCh >= 0.0)
+	{
+		if (fReCh > makefloat(iQ)) { fReCh = makefloat(iQ); }
+		chr.chr_ai.charge = fReCh;
+		if (fReCh < makefloat(iQ)) { chr.chr_ai.chargeprc = "1"; }
+	}
 }
 
 void NetLand_LoApply()
 {
 	iNetLandProtectUntil = 0;
+	if (NetClient_CoopLoFromProf()) { Log_Info("Кооп: оружие офицера - из сохранения хоста (обмен с хостом)"); }		// COOP s50v
 	aref lo;
 	makearef(lo, oNetLandLo);
 	if (NetLand_LoCost(lo) > NetLand_LoBudget()) { return; }
@@ -7154,7 +7696,7 @@ void NetLand_ReadLoadoutData(int iMsg, aref lo)
 	for (i=0; i<NET_LAND_PERKS; i++) { string sP = "p" + i; lo.Perk.(sP) = NMGetByte(iMsg); }
 	lo.Poison = NMGetByte(iMsg);
 	lo.Armor = NMGetString(iMsg);		// COOP: the armor
-	if (NetLand_ArmorNum(lo.Armor) < 0) { lo.Armor = ""; }
+	if (!NetLand_ArmorOk(lo.Armor)) { lo.Armor = ""; }		// s50z
 	if (GetItemIndex(lo.Blade) < 0) { lo.Blade = NET_LAND_BLADE; }
 	if (lo.Gun != "" && GetItemIndex(lo.Gun) < 0) { lo.Gun = NET_LAND_PISTOL; }
 }
@@ -7387,24 +7929,134 @@ void NetServer_LandAdminTo(int wTo, int iKind, int wWho, int iValue)
 
 
 // client
+// COOP s87: the musket on the back of another hero (the host sends it every 2 s: net/coop/CoopHostLand.c CoopLand_BackSend).
+// The locator Mush_Back is in the models of the mod weapswitch only (InterfaceStates.ModWSw)
+void NetLand_CoopBack(int wW, int iV, string sBelt, int iCh)
+{
+	if (wW < 0 || wW >= NET_MAXPLAYERS) { return; }
+	if (wW == wClientID)
+	{
+		ref mcBT = GetMainCharacter();
+		NetLand_BeltTie(mcBT, sBelt, false);		// s88: our saber (weapswitch ties our pistol itself)
+		return;
+	}
+	NCClients[wW].CoopBack = iV;
+	NCClients[wW].CoopBelt = sBelt;
+	int iChr = NetLand_PupIdx(wW);
+	if (iChr < 0) { return; }
+	NetLand_BackTie(&Characters[iChr], iV);
+	NetLand_BeltTie(&Characters[iChr], sBelt, true);		// s88
+	NetLand_PupCharge(&Characters[iChr], iCh);		// s89
+}
+
+// s88: the saber (and the pistol) on the belt of a hero who holds the musket: the blade entity draws only the gun in the hands
+// (the musket) and the fists of the musketeer. The host tells which ones ("<blade>|<pistol>", the base ids); they are tied
+// as the items of the mod weapswitch (65536 + the item index: blade.dll p79 keeps them on an action change); the pistol on
+// the locator WSw_GunBelt of the models of that mod
+void NetLand_BeltTie(ref ch, string sBelt, bool bGun)
+{
+	if (!IsEntity(ch)) { return; }
+	string sBeltT = sBelt;
+	string sAniT = "";
+	if (CheckAttribute(ch, "model.animation")) { sAniT = ch.model.animation; }
+	if (findSubStr(sAniT, "mush", 0) != 0) { sBeltT = ""; }		// mushketer, mushketer_mp, mush_<skin>
+	string sKeyT = sBeltT + "|" + ch.model + "|" + iNetLandGen;
+	if (CheckAttribute(ch, "CoopBeltKey")) { if (ch.CoopBeltKey == sKeyT) { return; } }
+	ch.CoopBeltKey = sKeyT;
+	if (CheckAttribute(ch, "CoopBeltB")) { SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "UntieItem", 65536 + sti(ch.CoopBeltB)); DeleteAttribute(ch, "CoopBeltB"); }
+	if (CheckAttribute(ch, "CoopBeltG")) { SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "UntieItem", 65536 + sti(ch.CoopBeltG)); DeleteAttribute(ch, "CoopBeltG"); }
+	if (sBeltT == "") { return; }
+	int iSepT = findSubStr(sBeltT, "|", 0);
+	string sBB = sBeltT;
+	string sBG = "";
+	if (iSepT >= 0)
+	{
+		int iLenT = strlen(sBeltT);
+		sBB = "";
+		if (iSepT > 0) { sBB = strcut(sBeltT, 0, iSepT - 1); }
+		if (iSepT < iLenT - 1) { sBG = strcut(sBeltT, iSepT + 1, iLenT - 1); }
+	}
+	int iBI = -1;
+	if (sBB != "") { iBI = GetItemIndex(sBB); }
+	if (iBI >= 0)
+	{
+		if (CheckAttribute(&Items[iBI], "model"))
+		{
+			SendMessage(ch, "lslss", MSG_CHARACTER_EX_MSG, "TieItem", 65536 + iBI, Items[iBI].model, "Saber_belt");
+			ch.CoopBeltB = iBI;
+		}
+	}
+	int iGI = -1;
+	if (bGun && sBG != "" && CheckAttribute(&InterfaceStates, "ModWSw")) { iGI = GetItemIndex(sBG); }
+	if (iGI >= 0)
+	{
+		if (CheckAttribute(&Items[iGI], "model"))
+		{
+			SendMessage(ch, "lslss", MSG_CHARACTER_EX_MSG, "TieItem", 65536 + iGI, Items[iGI].model, "WSw_GunBelt");
+			ch.CoopBeltG = iGI;
+		}
+	}
+	Trace("COOP s88: land " + ch.id + " holds the musket: on the belt <" + sBB + "> <" + sBG + ">");
+}
+
+void NetLand_BackTie(ref ch, int iV)
+{
+	if (!IsEntity(ch)) { return; }
+	if (!CheckAttribute(&InterfaceStates, "ModWSw")) { iV = 0; }
+	if (CheckAttribute(ch, "model.animation")) { if (ch.model.animation == "mushketer") { iV = 0; } }
+	string sAniB = "";
+	if (CheckAttribute(ch, "model.animation")) { sAniB = ch.model.animation; }
+	string sKeyB = "" + iV + "|" + ch.model + "|" + sAniB + "|" + iNetLandGen;
+	if (CheckAttribute(ch, "CoopBackKey")) { if (ch.CoopBackKey == sKeyB) { return; } }
+	bool bHadB = CheckAttribute(ch, "CoopBackKey");
+	ch.CoopBackKey = sKeyB;
+	int iMB = GetItemIndex("mushket");
+	int iM2B = GetItemIndex("mushket2x2");
+	if (bHadB)
+	{
+		if (iMB >= 0) { SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "UntieItem", 65536 + iMB); }
+		if (iM2B >= 0) { SendMessage(ch, "lsl", MSG_CHARACTER_EX_MSG, "UntieItem", 65536 + iM2B); }
+	}
+	if (iV == 0) { return; }
+	int iIB = iMB;
+	if (iV == 2) { iIB = iM2B; }
+	if (iIB < 0) { return; }
+	string sModelB = "mushket";
+	if (CheckAttribute(&Items[iIB], "model")) { sModelB = Items[iIB].model; }
+	SendMessage(ch, "lslss", MSG_CHARACTER_EX_MSG, "TieItem", 65536 + iIB, sModelB, "Mush_Back");
+}
+
 void NetLand_OnAdmin(int iMsg)
 {
 	int iKind = NMGetByte(iMsg);
 	int wWho = NMGetClientID(iMsg);
 	int iValue = NMGetByte(iMsg);
+	if (iKind == NET_LANDADM_HEAL || iKind == NET_LANDADM_KILL) { Trace("COOP s64: land admin " + iKind + " from " + wWho + ", active " + bNetLandActive + ", dead " + bNetLandDead); }
 	if (iKind == NET_LANDADM_SPEED) { NetLand_SetSpeed(iValue); return; }
 	if (!bNetLandActive) { return; }
+	if (iKind == NET_LANDADM_WEATHER) { NetLand_CoopWeather(iValue); return; }		// COOP s49n
+	if (iKind == NET_LANDADM_ALARM) { if (bNCCoop) { iNetCoopAlarm = iValue; bool bAlH = false; if (iValue != 0) { bAlH = true; } Sound_OnAlarm(bAlH); } return; }		// COOP s87
+	if (iKind == NET_LANDADM_BACK) { string sBeltA = NMGetString(iMsg); int iChA = NMGetByte(iMsg); if (bNCCoop) { NetLand_CoopBack(wWho, iValue, sBeltA, iChA); } return; }		// COOP s87, s88, s89
+	if (iKind == NET_LANDADM_BOAT) { iNetCoopBoat = iValue; sNetCoopBoatLoc = sNetLandLoc; NetLand_CoopBoat(); return; }		// COOP s50f
 	ref mc = GetMainCharacter();
 
 	if (iKind == NET_LANDADM_BOTADD) { NetLand_BotAdd(iValue); return; }
 	if (iKind == NET_LANDADM_BOTCLEAR) { NetLand_BotClear(); return; }
 	if (iKind == NET_LANDADM_BOTCMD) { NetLand_BotCmd(wWho, iValue); return; }
+	if (iKind == NET_LANDADM_HEAL && bNCCoop && bNetLandDead) { NetLand_CoopRevive(); return; }		// COOP s49k
 	if (bNetLandDead || !IsEntity(mc)) { return; }
 
 	if (iKind == NET_LANDADM_HEAL)
 	{
 		LAi_SetHP(mc, LAi_GetCharacterMaxHP(mc), LAi_GetCharacterMaxHP(mc));
 		Log_SetStringToLog("Администратор вас вылечил");
+	}
+	if (iKind == NET_LANDADM_STAYDEAD && bNCCoop)		// COOP s50i
+	{
+		Log_SetStringToLog("Вы всё ещё мертвы: поднять вас может хост или друг с лечебным зельем");
+		Trace("COOP s50i: land our hero is still dead in this location");
+		NetLand_LocalDie(DST_INVALID);
+		return;
 	}
 	if (iKind == NET_LANDADM_KILL)
 	{
@@ -7439,11 +8091,13 @@ void NetLand_OnAdmin(int iMsg)
 		if (!bPos) { Trace("COOP: land admin teleport: the place of " + wWho + " is not known"); return; }
 		// a step to the side of him, not into him; a point off the floor (a wall, the rail) is refused by the game: the other side,
 		// behind him, in front of him, on his very place
-		bool bDone = TeleportCharacterToPosAy(mc, fPX + cos(fPAy) * 1.2, fPY, fPZ - sin(fPAy) * 1.2, fPAy);
+		// COOP s49x: on his very place first (a step to his side was off the floor at times: behind the rail of a pier, in a
+		// corner that only the noclip left); the game pushes the two bodies apart
+		bool bDone = TeleportCharacterToPosAy(mc, fPX, fPY, fPZ, fPAy);
+		if (!bDone) { bDone = TeleportCharacterToPosAy(mc, fPX + cos(fPAy) * 1.2, fPY, fPZ - sin(fPAy) * 1.2, fPAy); }
 		if (!bDone) { bDone = TeleportCharacterToPosAy(mc, fPX - cos(fPAy) * 1.2, fPY, fPZ + sin(fPAy) * 1.2, fPAy); }
 		if (!bDone) { bDone = TeleportCharacterToPosAy(mc, fPX - sin(fPAy) * 1.2, fPY, fPZ - cos(fPAy) * 1.2, fPAy); }
 		if (!bDone) { bDone = TeleportCharacterToPosAy(mc, fPX + sin(fPAy) * 1.2, fPY, fPZ + cos(fPAy) * 1.2, fPAy); }
-		if (!bDone) { bDone = TeleportCharacterToPosAy(mc, fPX, fPY, fPZ, fPAy); }
 		Trace("COOP: land admin teleport to " + wWho + ": " + bDone);
 		// the others see the jump at once (not a run over the whole deck)
 		iNetLandLastSend = 0;
@@ -9127,6 +9781,7 @@ void NetLand_FixEntry()
 bool NetLand_LoChangeAllowed()
 {
 	if (!bNetLandActive) { return true; }
+	if (bNCCoop) { return false; }		// COOP s49f: the officer of the coop host
 	if (iNetLandRespawn != 0) { return true; }
 	// the first 30 s of the duel
 	if (iNetLandStartAt != 0 && Net_GetTickCount() - iNetLandStartAt < 30000) { return true; }
@@ -9137,6 +9792,7 @@ bool NetLand_LoChangeAllowed()
 void NetLand_OpenLoadoutKey()
 {
 	if (!bNetLandActive) { return; }
+	if (bNCCoop) { NetClient_CoopF2Open(); return; }		// s50z: the items of the officer of the coop host (s52: or the last page of F2)
 	bNetLandOpenLoadout = true;
 	LaunchNetMenu();
 }
@@ -9924,6 +10580,7 @@ void NetLand_ProfSave()
 
 void NetLand_ProfSaveLo()
 {
+	if (CheckAttribute(&oNetLandLo, "CoopLo")) { return; }		// COOP s50v: the things of the coop officer are not of the profile
 	string sN = NetLand_ProfNick();
 	NCProfiles.NetLo.(sN) = "";
 	aref arDst;
@@ -9996,5 +10653,631 @@ bool NetLand_PuppetSwims(ref ch)
 	if (!CheckAttribute(ch, "NetLandAnimLast")) { return false; }
 	string sSw = ch.NetLandAnimLast;
 	if (findSubStr(sSw, "wim", 0) >= 0) { return true; }
+	return false;
+}
+
+// COOP s49k: Кооп: Офицеры - "Вылечить" of the host gets our dead hero up, as the respawn of the duel (NetLand_OnRespawn); the
+// host brings him to himself then
+void NetLand_CoopRevive()
+{
+	Trace("COOP s49k: land the host gets our dead hero up");
+	NetLand_PoisonOff();
+	Log_SetStringToLog("Хост вернул вас в строй");
+	if (bNetLandDeadTask)
+	{
+		// the body that the game has killed does not get up: the location is loaded once more
+		bNetLandDeadTask = false;
+		bNetLandRespawnLoad = true;
+		NetLand_ReloadHero(0);
+		return;
+	}
+	ref mc = GetMainCharacter();
+	LAi_SetHP(mc, LAi_GetCharacterMaxHP(mc), LAi_GetCharacterMaxHP(mc));
+	bNetLandFrozen = false;
+	NetLand_AnimSpeed(mc, 0, 100);
+	NetLand_AnimSpeed(mc, 1, 100);
+	NetLand_AnimSpeed(mc, 2, 100);
+	CharacterPlayAction(mc, "");
+	LAi_SetPlayerType(mc);
+	iNetLandProtectUntil = Net_GetTickCount() + NET_RESPAWN_PROTECT;
+	bNetLandDead = false;
+}
+
+// COOP s49n: the weather of the coop host (his admin menu, the + / - of the weather; sent with his location every 2 s): the same
+// weather of the list as Whr_LoadNextWeather of single player
+void NetLand_CoopWeather(int iW)
+{
+	if (!bNCCoop || !bNetLandActive || !bNetLandLocReady) { return; }
+	if (!isEntity(&Weather)) { return; }
+	if (iW < 0 || iW >= iTotalNumWeathers) { return; }
+	if (iW == iCurWeatherNum) { return; }
+	if (!CheckAttribute(&Weathers[iW], "id")) { return; }
+	Trace("COOP s49n: the weather of the host " + Weathers[iW].id + " (" + iW + "), ours was " + iCurWeatherNum);
+	iNextWeatherNum = iW;
+	CreateWeatherEnvironment();
+	MoveWeatherToLayers(sNewExecuteLayer, sNewRealizeLayer);
+	int iH = 12;
+	if (CheckAttribute(&Weathers[iW], "Hour.Min")) { iH = sti(Weathers[iW].Hour.Min); }
+	if (abs(makeint(GetHour()) - iH) >= 2) { SetCurrentTime(iH, 0); }
+	Weather.Time.time = GetTime();
+}
+// ================================================================================================
+// COOP s50d: the coop: near the body of a dead friend (the host / a player) with a healing potion in the bag the command menu
+// (Enter, battle_interface\landinterface.c) has "Воскресить": one potion goes, the host gets the friend up
+// ================================================================================================
+int iNetCoopRevT = -1;
+int iNetCoopRevAt = 0;
+int iNetCoopRevDoneW = -1;		// COOP s50k: the friend we got up just now (his body lies till the host stands him up)
+int iNetCoopRevDoneAt = 0;
+
+string NetLand_CoopRevPotion()
+{
+	ref mc = GetMainCharacter();
+	for (int i=0; i<ITEMS_QUANTITY; i++)
+	{
+		if (!CheckAttribute(&Items[i], "potion.health")) { continue; }
+		if (!CheckAttribute(&Items[i], "id")) { continue; }
+		string sId = Items[i].id;
+		if (CheckCharacterItem(mc, sId)) { return sId; }
+	}
+	return "";
+}
+
+int NetLand_CoopRevTargetNow()
+{
+	if (NetLand_CoopRevPotion() == "") { return -1; }
+	return NetLand_CoopRevNear();
+}
+
+// COOP s50j: the dead friend nearest to our hero (the potion aside)
+int NetLand_CoopRevNear()
+{
+	if (!bNCCoop || !bNetLandActive || !bNetLandLocReady || bNetLandDead) { return -1; }
+	ref mc = GetMainCharacter();
+	if (!IsEntity(mc)) { return -1; }
+	float fHX = 0.0;
+	float fHY = 0.0;
+	float fHZ = 0.0;
+	GetCharacterPos(mc, &fHX, &fHY, &fHZ);
+	int wBest = -1;
+	float fBest = 4.0;		// COOP s50j: 4 m from the place where he fell (the 4-7 m of s50i were the distance to the point 0)
+	for (int w=0; w<NET_MAXPLAYERS; w++)
+	{
+		if (w == wClientID) { continue; }
+		int iC = NetLand_PupIdx(w);
+		if (iC < 0) { continue; }
+		if (!IsEntity(&Characters[iC])) { continue; }
+		if (!CheckAttribute(&Characters[iC], "NetLandDead")) { continue; }
+		if (!sti(Characters[iC].NetLandDead)) { continue; }
+		if (w == iNetCoopRevDoneW) { if (NetLand_CoopRevJustDone()) { continue; } }		// COOP s50k: no second potion on the same body
+		float fD = NetLand_CoopBodyDist(&Characters[iC], fHX, fHZ);		// COOP s50j
+		if (fD < fBest) { fBest = fD; wBest = w; }
+	}
+	return wBest;
+}
+
+void NetLand_CoopRevTick(int iNow)
+{
+	if (!bNCCoop) { return; }
+	if (iNow - iNetCoopRevAt < 250 && iNow >= iNetCoopRevAt) { return; }
+	iNetCoopRevAt = iNow;
+	NetLand_CoopRevDiag(iNow);		// COOP s50h
+	int wT = NetLand_CoopRevTargetNow();
+	if (wT < 0) { NetLand_CoopRevHint(iNow); }		// COOP s50j
+	bool bRvIcon = false;
+	if (wT >= 0) { bRvIcon = true; }
+	NetLand_CoopRevIcon(bRvIcon);		// COOP s50k: the icon of the potion where the icon of a chest is
+	if (wT == iNetCoopRevT) { return; }
+	iNetCoopRevT = wT;
+	if (wT >= 0) { Trace("COOP s50d: land the menu offers to get " + NCClients[wT].NickName + " up"); }
+	LI_CareUpdateCommandList();
+}
+
+bool NetLand_CoopRevCan()
+{
+	if (!bNCCoop) { return false; }
+	if (iNetCoopRevT < 0) { return false; }
+	return true;
+}
+
+string NetLand_CoopRevNote()
+{
+	if (iNetCoopRevT < 0) { return "Воскресить"; }
+	return "Воскресить " + NCClients[iNetCoopRevT].NickName;
+}
+
+void NetLand_CoopRevDo()
+{
+	int wT = NetLand_CoopRevTargetNow();
+	if (wT < 0) { return; }
+	string sP = NetLand_CoopRevPotion();
+	if (sP == "") { return; }
+	ref mc = GetMainCharacter();
+	TakeItemFromCharacter(mc, sP);
+	NetLand_BotEvt(wT, wClientID, NET_LANDBOTEVT_REVIVE);
+	Log_SetStringToLog("Вы поднимаете " + NCClients[wT].NickName);
+	Trace("COOP s50d: land we get " + NCClients[wT].NickName + " up (" + sP + ")");
+	iNetCoopRevT = -1;
+	iNetCoopRevAt = 0;
+	iNetCoopRevDoneW = wT;		// COOP s50k
+	iNetCoopRevDoneAt = Net_GetTickCount();
+	NetLand_CoopRevIcon(false);
+	LI_CareUpdateCommandList();
+}
+// COOP s50f: the ship of the coop host lies at this location: the boat of single player at the locator reload.boat as on the
+// screen of the host (locations_loader.c LocLoadShips puts it there for a hero whose own ship lies there only)
+void NetLand_CoopBoat()
+{
+	if (iNetCoopBoat <= 0 || bNetCoopBoatMade) { return; }
+	if (!bNetLandLocReady) { return; }
+	if (sNetCoopBoatLoc != sNetLandLoc) { return; }
+	int iLoc = FindLocation(sNetLandLoc);
+	if (iLoc < 0) { return; }
+	ref rLoc = &Locations[iLoc];
+	if (!IsEntity(rLoc)) { return; }
+	if (!CheckAttribute(rLoc, "locators.reload.boat")) { return; }
+	if (locNumShips >= MAX_SHIPS_IN_LOCATION) { return; }
+	int iB = GetCharacterIndex("BoatChar");
+	if (iB < 0) { Trace("COOP s50f: land no boat character here"); return; }
+	ref rB = &Characters[iB];
+	if (!CheckAttribute(rB, "Ship.Type")) { return; }
+	if (sti(rB.Ship.Type) == SHIP_NOTUSED) { return; }
+	bNetCoopBoatMade = true;
+	int n = locNumShips;
+	if (!CreateEntity(&locShips[n], "ship")) { Trace("COOP s50f: land the boat is not made"); return; }
+	aref arBL;
+	makearef(arBL, rLoc.locators.reload.boat);
+	ref rBShip = GetRealShip(sti(rB.Ship.Type));
+	rB.Ship.TexturePath = "";
+	rB.Ship.Pos.x = stf(arBL.x);
+	rB.Ship.Pos.z = stf(arBL.z);
+	rB.Ship.Ang.y = GetAngleY(stf(arBL.vZ.x), stf(arBL.vZ.z));
+	rB.Ship.stopped = true;
+	rB.Ship.Speed.z = 0.0;
+	rB.nation = iNetCoopBoat - 1;
+	if (!CheckAttribute(rB, "Flags.Pirate")) { rB.Flags.Pirate = rand(4); }
+	Ship_SetLightsAndFlares(rB);
+	Ship_PrepareShipForLocation(rB);
+	ShipModelrList[n] = GetCurrentModelrNumber();
+	SendMessage(&locShips[n], "laa", MSG_SHIP_CREATE, &rB, &rBShip);
+	iShips[locNumShips] = iB;
+	rB.curshipnum = locNumShips;
+	locNumShips++;
+	Trace("COOP s50f: land the boat of the host lies at the shore of " + sNetLandLoc + " (ship " + locNumShips + ")");
+}
+// COOP s50h: why the menu does not offer to get a friend up (the test of 8:32: no line at all): every 3 s while a dead friend
+// lies within 8 m of our hero
+int iNetCoopRevDiagAt = 0;
+void NetLand_CoopRevDiag(int iNow)
+{
+	if (iNow - iNetCoopRevDiagAt < 3000 && iNow >= iNetCoopRevDiagAt) { return; }
+	if (!bNCCoop || !bNetLandActive || !bNetLandLocReady || bNetLandDead) { return; }
+	ref mc = GetMainCharacter();
+	if (!IsEntity(mc)) { return; }
+	float fHX = 0.0;
+	float fHY = 0.0;
+	float fHZ = 0.0;
+	GetCharacterPos(mc, &fHX, &fHY, &fHZ);
+	for (int w=0; w<NET_MAXPLAYERS; w++)
+	{
+		if (w == wClientID) { continue; }
+		int iC = NetLand_PupIdx(w);
+		if (iC < 0) { continue; }
+		if (!IsEntity(&Characters[iC])) { continue; }
+		if (!CheckAttribute(&Characters[iC], "NetLandDead")) { continue; }
+		if (!sti(Characters[iC].NetLandDead)) { continue; }
+		float fD = NetLand_CoopBodyDist(&Characters[iC], fHX, fHZ);		// COOP s50j
+		if (fD > 12.0) { continue; }
+		iNetCoopRevDiagAt = iNow;
+		string sFell = "?";
+		if (CheckAttribute(&Characters[iC], "NetLandDX")) { sFell = Characters[iC].NetLandDX + ", " + Characters[iC].NetLandDZ; }
+		Trace("COOP s50j: land revive check: " + NCClients[w].NickName + " lies " + fD + " m away (the menu needs 4), he fell at " + sFell + ", we are at " + fHX + ", " + fHZ + ", potion <" + NetLand_CoopRevPotion() + ">, the menu target " + iNetCoopRevT);
+		return;
+	}
+}
+// COOP s50j: Location.dll answers nothing to a message for a dead character (only its exit from the location): GetCharacterPos
+// of a dead puppet gave nothing and the distance was the one to the point 0 of the location. The place where it fell
+// (NetLand_OnDead, before the death task), else the last packet of its player
+int iNetCoopRevHintAt = 0;
+void NetLand_CoopDeadPos(ref ch)
+{
+	float fX = 0.0;
+	float fY = 0.0;
+	float fZ = 0.0;
+	if (GetCharacterPos(ch, &fX, &fY, &fZ))
+	{
+		ch.NetLandDX = fX;
+		ch.NetLandDZ = fZ;
+		return;
+	}
+	if (CheckAttribute(ch, "NetLandLX"))
+	{
+		ch.NetLandDX = ch.NetLandLX;
+		ch.NetLandDZ = ch.NetLandLZ;
+		return;
+	}
+	DeleteAttribute(ch, "NetLandDX");
+	DeleteAttribute(ch, "NetLandDZ");
+}
+
+// the distance from our hero (fHX, fHZ) to a puppet: its body while it lives, the place where it fell when dead
+float NetLand_CoopBodyDist(ref ch, float fHX, float fHZ)
+{
+	float fX = 0.0;
+	float fY = 0.0;
+	float fZ = 0.0;
+	if (!GetCharacterPos(ch, &fX, &fY, &fZ))
+	{
+		if (CheckAttribute(ch, "NetLandDX"))
+		{
+			fX = stf(ch.NetLandDX);
+			fZ = stf(ch.NetLandDZ);
+		}
+		else
+		{
+			if (!CheckAttribute(ch, "NetLandLX")) { return 1000.0; }
+			fX = stf(ch.NetLandLX);
+			fZ = stf(ch.NetLandLZ);
+		}
+	}
+	return sqrt((fX - fHX) * (fX - fHX) + (fZ - fHZ) * (fZ - fHZ));
+}
+
+// the action key (as the command "Воскресить" of the menu): the friend of the menu gets up
+void NetLand_CoopRevKey()
+{
+	if (!bNCCoop) { return; }
+	if (iNetCoopRevT < 0) { return; }
+	Trace("COOP s50j: land the action key gets " + NCClients[iNetCoopRevT].NickName + " up");
+	NetLand_CoopRevDo();
+}
+
+// at the body of a friend without a healing potion: we are told (every 15 s at most)
+void NetLand_CoopRevHint(int iNow)
+{
+	if (iNow - iNetCoopRevHintAt < 15000 && iNow >= iNetCoopRevHintAt) { return; }
+	if (NetLand_CoopRevPotion() != "") { return; }
+	int wN = NetLand_CoopRevNear();
+	if (wN < 0) { return; }
+	iNetCoopRevHintAt = iNow;
+	Log_SetStringToLog("Чтобы поднять " + NCClients[wN].NickName + ", нужно лечебное зелье");
+	Trace("COOP s50j: land we stand at the body of " + NCClients[wN].NickName + " without a healing potion");
+}
+// COOP s50k: the body of a friend we got up a moment ago (8 s): it lies till the host stands him up, no second potion on it
+bool NetLand_CoopRevJustDone()
+{
+	int iAgo = Net_GetTickCount() - iNetCoopRevDoneAt;
+	if (iAgo >= 0 && iAgo < 8000) { return true; }
+	return false;
+}
+
+// COOP s50k: the icon of the quick action (the place of the icon of a chest / of a thing on the ground): the healing potion
+// while a dead friend lies near and a potion is in the bag; the quick action (battle_interface\loginterface.c BI_FastCommand)
+// gets him up. The engine reads ActiveActions.<name>.IconNum when the action is set: made here and deleted at once
+void NetLand_CoopRevIcon(bool bOn)
+{
+	if (!IsEntity(&ILogAndActions)) { return; }
+	string sAct = g_ActiveActionName;
+	if (!bOn)
+	{
+		if (sAct == "CoopRevive") { Log_SetActiveAction("Nothing"); Trace("COOP s50k: land the icon of the potion is hidden"); }
+		return;
+	}
+	if (!CheckAttribute(&ILogAndActions, "type")) { return; }
+	if (ILogAndActions.type != "land") { return; }
+	if (sAct != "" && sAct != "Nothing") { if (sAct != "CoopRevive") { return; } }		// a chest / a thing / a door keeps its icon
+	ILogAndActions.ActiveActions.CoopRevive.IconNum = 21;		// battle_interface\LandCommands.tga: the healing potion
+	ILogAndActions.ActiveActions.CoopRevive.Text = "";
+	Log_SetActiveAction("CoopRevive");
+	DeleteAttribute(&ILogAndActions, "ActiveActions.CoopRevive");
+	if (sAct != "CoopRevive") { Trace("COOP s50k: land the icon of the potion is shown"); }
+}
+// COOP s50m: a blow of a player that comes right after our clean hit on him (a blade / a shot) went through his hit reaction:
+// both blows were on the way at once (each side decides the blows on itself), his game had not got our hit when he struck.
+// His blow was struck later than ours when it comes more than half a ping after it (the host: the ping; another player: his
+// blow goes through the server, twice that), and before the end of the reaction it is no new swing. The host does the same
+// (net\coop\CoopHostLand.c CoopLand_HostRace): of two blows on the way at once the first one hits. A block / a dodge / a feint
+// / a miss answered for our hit has taken it back (NetLand_OnHitRes); his counter blow of a feint is never one
+bool NetLand_RaceMiss(int wAtt)
+{
+	if (!bNCCoop) { return false; }
+	if (wAtt < 0 || wAtt >= NET_MAXPLAYERS) { return false; }
+	if (!CheckAttribute(&NCClients[wAtt], "LandRaceAt")) { return false; }
+	int iAgo = Net_GetTickCount() - sti(NCClients[wAtt].LandRaceAt);
+	int iLat = iClientLastPingTime;
+	if (iLat <= 0) { iLat = 40; }
+	if (wAtt != COOP_HOST_ID) { iLat = iLat * 2; }
+	if (iLat > 300) { iLat = 300; }
+	int iWin = NET_LAND_RACE_MS;
+	if (iWin < iLat * 2 + 100) { iWin = iLat * 2 + 100; }
+	if (iAgo <= iLat || iAgo >= iWin) { return false; }
+	int iAChr = NetLand_GetPuppet(wAtt);
+	if (iAChr >= 0)
+	{
+		ref rAP = &Characters[iAChr];
+		if (IsEntity(rAP))
+		{
+			string sAP = NetLand_GetAnim(rAP, 0);
+			if (findSubStr(sAP, "attack_feintc", 0) == 0) { return false; }
+		}
+	}
+	DeleteAttribute(&NCClients[wAtt], "LandRaceAt");
+	if (iNetLandRaceLog < 60) { iNetLandRaceLog++; Trace("COOP s50m: land the blow of " + wAtt + " comes " + iAgo + " ms after our clean hit on him (half a ping " + iLat + "): it went through his hit reaction, a miss"); }
+	return true;
+}
+
+// COOP s50m: our blow is a miss on the screen of its victim: the hit reaction that the game began on his puppet at the touch is
+// let go, the puppet plays what its player does (his packets are not held for our hit any more)
+void NetLand_PuppetMissed(int wV)
+{
+	int iMChr = NetLand_GetPuppet(wV);
+	if (iMChr < 0) { return; }
+	ref chM = &Characters[iMChr];
+	if (!IsEntity(chM)) { return; }
+	chM.NetLandPHitAck = 1;
+	if (iNetLandRaceLog < 60) { iNetLandRaceLog++; Trace("COOP s50m: land our blow on " + wV + " is a miss on his screen: the hit reaction of his puppet is let go"); }
+	NetLand_PuppetSkipHit(chM, 2);
+}
+
+// COOP s50m: 90 ms after the counter blow of a feint was asked. The musket had no counter blow before s50m: the game stood in the
+// feint (state 5) with no animation, the hero could not move and every blow into him was a feint; only a shot freed him. A
+// counter blow that the game has not taken breaks the feint
+void NetLand_CounterChk()
+{
+	int iGen = GetEventData();
+	int iId = GetEventData();
+	if (iGen != iNetLandGen || !bNetLandActive || bNetLandDead) { return; }
+	if (iId != iNetLandCounterId) { return; }
+	ref mc = GetMainCharacter();
+	if (!IsEntity(mc)) { return; }
+	int iPk = NetLand_GetFState(mc);
+	int iCur = iPk - (iPk / 256) * 256;
+	string sA = NetLand_GetAnim(mc, 0);
+	if (iCur == 6 || findSubStr(sA, "attack_feintc", 0) == 0)
+	{
+		if (iNetLandReactLog < 150) { iNetLandReactLog++; Trace("COOP s50m: land hero strikes back: " + sA + " (state " + iCur + ")"); }
+		return;
+	}
+	if (iCur != 5 && sA != "") { return; }		// another action / reaction plays already
+	Trace("COOP s50m: land hero did not take the counter blow (state " + iCur + ", animation <" + sA + ">): the feint is broken");
+	if (bNetLandBreakOk) { SendMessage(mc, "ls", MSG_CHARACTER_EX_MSG, "BreakFight"); }
+	NetLand_SetFState(mc, 0, 0);
+}
+// ================================================================================================
+// COOP s50n: the swings of our hero are counted at the source
+// ================================================================================================
+// A spam of the attack: the game begins the same blow again (the same name, the same fight state). The others play the
+// animations by their names and saw nothing new: the damage came, the swing was not seen (logs 12:39: the host took 11 blows
+// of the player, his officer swung 5 times). Our hero counts his swings here, the number goes in the byte of NSC_LAND_ANIM
+// (0 before): a new number with the same name of a blow begins it again on the puppet (NetLand_OnAnim) and on the officer of
+// the coop host (net\coop\CoopHostLand.c CoopLand_OffAnimIn). A swing is counted when the name of a blow begins, when the
+// same name lasts longer than the blow is (learned from the blows of our hero that played to their end) and when the game
+// applies one swing more than were counted (ChrFgtActApply). Whether the game applies a swing at its start or at its touch
+// is learned as well: at its start the applied swing is the start of the same blow again exactly
+void NetLand_BlowNext()
+{
+	iNetLandBlowN++;
+	if (iNetLandBlowN > 250) { iNetLandBlowN = 1; }
+}
+
+string NetLand_OwnDurKey(ref mc, string sA)
+{
+	if (CheckAttribute(mc, "model.animation")) { return sA + "_" + mc.model.animation; }
+	return sA;
+}
+
+int NetLand_OwnDur(string sK)
+{
+	if (CheckAttribute(&oNetLandOwnDur, sK)) { return sti(oNetLandOwnDur.(sK)); }
+	return 0;
+}
+
+// rises fast, falls slowly (as NetLand_LearnAnimDur)
+void NetLand_OwnDurLearn(string sK, int iMs)
+{
+	if (iMs < 200 || iMs > 2500) { return; }
+	int iOld = NetLand_OwnDur(sK);
+	int iNew = iMs;
+	if (iOld > 0)
+	{
+		if (iMs > iOld) { iNew = iOld + (iMs - iOld) / 3; }
+		else { iNew = iOld - (iOld - iMs) / 12; }
+	}
+	oNetLandOwnDur.(sK) = iNew;
+}
+
+bool NetLand_ApplyKnown()
+{
+	if (iNetLandApplyStartEv + iNetLandApplyTouchEv >= 3) { return true; }
+	return false;
+}
+
+// the game applies the swings of our hero when they begin: an applied swing is the start of a blow
+bool NetLand_ApplyAtStart()
+{
+	if (iNetLandApplyStartEv < 3) { return false; }
+	if (iNetLandApplyStartEv > iNetLandApplyTouchEv * 3) { return true; }
+	return false;
+}
+
+// the name after a blow: it has played to its end (a stand, the next blow), not cut (a hit, a block, a hop, a counter blow)
+bool NetLand_BlowEndNatural(string sNext)
+{
+	if (sNext == "") { return false; }
+	if (findSubStr(sNext, "hit_", 0) == 0) { return false; }
+	if (findSubStr(sNext, "Hit", 0) == 0) { return false; }
+	if (findSubStr(sNext, "block", 0) == 0) { return false; }
+	if (findSubStr(sNext, "parry_", 0) == 0) { return false; }
+	if (findSubStr(sNext, "straif_", 0) == 0) { return false; }
+	if (findSubStr(sNext, "ecoil", 0) >= 0) { return false; }
+	if (findSubStr(sNext, "hot", 0) >= 0) { return false; }
+	if (findSubStr(sNext, "eath", 0) >= 0) { return false; }
+	if (findSubStr(sNext, "attack_feintc", 0) == 0) { return false; }
+	return true;
+}
+
+// Loc_ai\LAi_fightparams.c (ChrFgtActApply -> NetLand_OnLocalActionLate): the game applies a swing of a character
+void NetLand_BlowApplied(aref chr, int iAct)
+{
+	if (!bNetLandActive) { return; }
+	if (iAct <= 0 || iAct == NET_LANDACT_SHOT) { return; }
+	if (!CheckAttribute(chr, "index")) { return; }
+	if (sti(chr.index) != GetMainCharacterIndex()) { return; }
+	iNetLandBlowTchAt = Net_GetTickCount();
+	if (iNetLandBlowTchAt == 0) { iNetLandBlowTchAt = 1; }
+	iNetLandBlowTchSmp = 0;
+}
+
+// a run of the same name of a blow is over: its length is learned when it has played to its end
+void NetLand_BlowRunEnd(ref mc, string sNext, int iNow)
+{
+	if (sNetLandBlowRun == "") { return; }
+	string sK = NetLand_OwnDurKey(mc, sNetLandBlowRun);
+	if (NetLand_BlowEndNatural(sNext))
+	{
+		int iAll = iNow - iNetLandBlowRun0;
+		int iLast = iNow - iNetLandBlowRunAt;
+		// swings counted by the length and the game has applied fewer (it applies every one): the blow is longer than it was
+		// taken for, it was one swing
+		bool bOne = false;
+		if (iNetLandBlowRunRep > 0 && NetLand_ApplyKnown())
+		{
+			if (iNetLandBlowRunTch <= iNetLandBlowRunRep) { bOne = true; }
+		}
+		if (bOne)
+		{
+			if (iAll >= 200 && iAll <= 2500)
+			{
+				if (iNetLandBlowLog < 120) { iNetLandBlowLog++; Trace("COOP s50n: land the blow " + sNetLandBlowRun + " of our hero lasts " + iAll + " ms (it was taken for " + NetLand_OwnDur(sK) + "): one swing"); }
+				oNetLandOwnDur.(sK) = iAll;
+			}
+		}
+		else
+		{
+			bool bLearn = false;
+			if (iNetLandBlowRunRep == 0) { bLearn = true; }
+			if (NetLand_ApplyKnown()) { bLearn = true; }
+			if (bLearn) { NetLand_OwnDurLearn(sK, iLast); }
+		}
+	}
+	sNetLandBlowRun = "";
+}
+
+// every sample of the animation of our hero (NetLand_AnimSample)
+void NetLand_BlowTrack(ref mc, string sA0, string sA2, int iNow)
+{
+	string sPick = sA2;
+	if (sPick == "") { sPick = sA0; }
+	if (iNetLandBlowTchSmp < 1000) { iNetLandBlowTchSmp++; }
+	if (findSubStr(sPick, "attack_", 0) != 0)
+	{
+		NetLand_BlowRunEnd(mc, sPick, iNow);
+		if (iNetLandBlowTchAt != 0)
+		{
+			if (iNow - iNetLandBlowTchAt >= 150 || iNow < iNetLandBlowTchAt) { iNetLandBlowTchAt = 0; }
+		}
+		return;
+	}
+	if (sPick != sNetLandBlowRun)
+	{
+		NetLand_BlowRunEnd(mc, sPick, iNow);
+		sNetLandBlowRun = sPick;
+		iNetLandBlowRunAt = iNow;
+		iNetLandBlowRun0 = iNow;
+		iNetLandBlowRunRep = 0;
+		iNetLandBlowRunTch = 0;
+		// the game has applied this swing right before its animation began
+		if (iNetLandBlowTchAt != 0)
+		{
+			int iTA = iNow - iNetLandBlowTchAt;
+			if (iTA >= 0 && iTA < 150)
+			{
+				iNetLandBlowRunTch = 1;
+				if (iNetLandApplyStartEv < 1000) { iNetLandApplyStartEv++; }
+				if (iNetLandApplyStartEv <= 3) { Trace("COOP s50n: land the game applies the swing " + sPick + " of our hero " + iTA + " ms before its animation (at its start)"); }
+			}
+			iNetLandBlowTchAt = 0;
+		}
+		NetLand_BlowNext();
+		return;
+	}
+	string sWhy = "";
+	// a swing applied while the same name plays (three samples later: it is not the start of another name)
+	if (iNetLandBlowTchAt != 0 && iNetLandBlowTchSmp >= 3)
+	{
+		int iTAt = iNetLandBlowTchAt;
+		if (iNow - iTAt >= 40 || iNow < iTAt)
+		{
+			iNetLandBlowTchAt = 0;
+			int iTAge = iTAt - iNetLandBlowRunAt;
+			if (iNetLandBlowRunTch == 0 && iTAge >= 120)
+			{
+				if (iNetLandApplyTouchEv < 1000) { iNetLandApplyTouchEv++; }
+				if (iNetLandApplyTouchEv <= 3) { Trace("COOP s50n: land the game applies the swing " + sPick + " of our hero " + iTAge + " ms after its animation began (at its touch)"); }
+			}
+			iNetLandBlowRunTch++;
+			if (iNetLandBlowRunTch > iNetLandBlowRunRep + 1)
+			{
+				iNetLandBlowRunRep++;
+				iNetLandBlowRunAt = iNow;
+				if (NetLand_ApplyAtStart()) { iNetLandBlowRunAt = iTAt; }
+				sWhy = "the game has applied it";
+			}
+		}
+	}
+	// longer than the blow is: it has begun again (s50v: only while the game has not told where it applies the swings: it
+	// tells every one, the guess counted one long blow of 1438 ms as 5 swings and the host played 5 blows)
+	if (sWhy == "" && !NetLand_ApplyKnown())
+	{
+		int iD = NetLand_OwnDur(NetLand_OwnDurKey(mc, sPick));
+		if (iD >= 250)
+		{
+			int iAge = iNow - iNetLandBlowRunAt;
+			if (iAge >= iD + 250 + iD / 2)		// s91b: was iD + 60 + iD / 8: one swing counted twice
+			{
+				iNetLandBlowRunRep++;
+				iNetLandBlowRunAt = iNetLandBlowRunAt + iD;
+				if (iNow - iNetLandBlowRunAt > iD) { iNetLandBlowRunAt = iNow; }
+				sWhy = "longer than its " + iD + " ms";
+			}
+		}
+	}
+	if (sWhy == "") { return; }
+	NetLand_BlowNext();
+	if (iNetLandBlowLog < 120) { iNetLandBlowLog++; Trace("COOP s50n: land our hero does " + sPick + " again (" + sWhy + "): the swing " + iNetLandBlowN); }
+}
+
+// the same blow of the player of a puppet again (NetLand_OnAnim): "" was played the frame before, the name now from its start
+void NetLand_PupReplay()
+{
+	int iGen = GetEventData();
+	int iChr = GetEventData();
+	int iId = GetEventData();
+	if (iGen != iNetLandGen || !bNetLandActive || iChr < 0) { return; }
+	ref ch = &Characters[iChr];
+	if (!IsEntity(ch)) { return; }
+	if (!CheckAttribute(ch, "NetLandReplayId")) { return; }
+	if (sti(ch.NetLandReplayId) != iId) { return; }
+	DeleteAttribute(ch, "NetLandReplayId");
+	if (CheckAttribute(ch, "NetLandDead")) { if (sti(ch.NetLandDead)) { return; } }
+	if (!CheckAttribute(ch, "NetLandReplayName")) { return; }
+	string sRp = ch.NetLandReplayName;
+	string sCurRp = "";
+	if (CheckAttribute(ch, "NetLandAnimCur")) { sCurRp = ch.NetLandAnimCur; }
+	if (sCurRp != "") { return; }		// another animation has come meanwhile
+	NetLand_PuppetPlayName(ch, iChr, sRp);
+}
+
+// s50z: a cuirass / suit of the loadout: the ones of the net window, in a coop game also every other cirass of single player
+// (the officer of the host wears it: net\coop\CoopClient.c NetClient_CoopLoFromProf)
+bool NetLand_ArmorOk(string sId)
+{
+	if (sId == "") { return false; }
+	if (NetLand_ArmorNum(sId) >= 0) { return true; }
+	if (!bNCCoop) { return false; }
+	int iA = GetItemIndex(sId);
+	if (iA < 0) { return false; }
+	if (!CheckAttribute(&Items[iA], "groupID")) { return false; }
+	if (Items[iA].groupID == CIRASS_ITEM_TYPE) { return true; }
 	return false;
 }

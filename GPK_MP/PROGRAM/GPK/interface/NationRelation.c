@@ -68,8 +68,8 @@ void InitInterface(string iniName)
 	}
 	else
 	{// בוח סעמכבצא ֳֳ
-     	SetNewPicture("ICON_1", "");
-		SetNewPicture("ICON_2", "");
+     	SetNodeUsing("ICON_1", false);		// COOP s58: an empty picture is a purple square
+		SetNodeUsing("ICON_2", false);
 		sx=75;
     	sy=120;
 		sz = 60;

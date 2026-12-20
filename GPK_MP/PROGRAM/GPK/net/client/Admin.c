@@ -146,7 +146,7 @@ void NetClient_NoclipFrame()
 	bool bAny = false;
 	float fDt = MakeFloat(GetDeltaTime()) * 0.001;
 	if (fDt > 0.1) { fDt = 0.1; }
-	if (bNetClientInGame)
+	if (bNetClientInGame || NetClient_CoopSeaOn())		// COOP s67: the ships of the sea of the coop host too
 	{
 		for (int i=0; i<NET_TOTALCLIENTS; i++)
 		{
@@ -389,9 +389,11 @@ void NetFreecam_Toggle()
 	}
 	else
 	{
-		if (!bNetClientInGame) { Log_SetStringToLog("Freecam: сначала войдите в игру"); return; }
+		if (!bNetClientInGame && !NetClient_CoopSeaOn()) { Log_SetStringToLog("Freecam: сначала войдите в игру"); return; }
 		if (!IsEntity(&NCShipCamera)) { return; }
-		ref rMe = NetClient_GetClient(wClientID);
+		int wFc = wClientID;
+		if (NetClient_CoopSeaOn()) { wFc = COOP_HOST_ID; if (iNCCoopOwn >= 0) { wFc = iNCCoopOwn; } }		// COOP s66: the sea of the host
+		ref rMe = NetClient_GetClient(wFc);
 		if (!CheckAttribute(rMe, "Ship.Pos.x")) { return; }
 		x = stf(rMe.Ship.Pos.x);
 		z = stf(rMe.Ship.Pos.z);
@@ -484,7 +486,7 @@ void NetFreecam_Frame()
 		if (!NetLand_IsActive()) { NetFreecam_Off(); }
 		return;
 	}
-	if (!bNetClientInGame) { NetFreecam_Off(); return; }
+	if (!bNetClientInGame && !NetClient_CoopSeaOn()) { NetFreecam_Off(); return; }		// COOP s66: the coop sea too
 	// the net cameras stay off (a death / respawn may switch one on)
 	if (CheckAttribute(&NCShipCamera, "On"))
 	{
@@ -561,9 +563,16 @@ void NetNoclip_Toggle()
 	bNetNoclipSea = false;
 	if (!NetLand_IsActive())
 	{
+		if (NetClient_CoopSeaOn())		// COOP s67: the own ship at the sea of the coop host (the host moves it: CoopAdm_PlNoclip)
+		{
+			if (iNCCoopOwn < 0) { Log_SetStringToLog("Ноуклип: у вас нет своего корабля (вы на корабле хоста)"); return; }
+		}
+		else
+		{
 		if (!bNetClientInGame) { Log_SetStringToLog("Ноуклип: сначала войдите в игру"); return; }
 		ref rMe = NetClient_GetClient(wClientID);
 		if (sti(rMe.Dead)) { Log_SetStringToLog("Ноуклип: ваш корабль потоплен"); return; }
+		}
 		bNetNoclipSea = true;
 	}
 	else
@@ -631,7 +640,7 @@ void NetNoclip_Off()
 	if (bNetNoclipSea)
 	{
 		NetNoclip_LockShip(false);
-		if (bNetClientInGame) { NetClient_AdminSend(NET_ADMIN_NOCLIP, wClientID, -1.0); }
+		if (bNetClientInGame || NetClient_CoopSeaOn()) { NetClient_AdminSend(NET_ADMIN_NOCLIP, wClientID, -1.0); }		// COOP s67
 		bNetNoclipSea = false;
 	}
 	else { NetNoclip_LockHero(false); }
@@ -720,6 +729,12 @@ void NetNoclip_Frame()
 	if (!bNetNoclip) { return; }
 	if (bNetNoclipSea)
 	{
+		if (NetClient_CoopSeaOn())		// COOP s67
+		{
+			if (iNCCoopOwn < 0 || NetLand_IsActive()) { NetNoclip_Off(); return; }
+			NetNoclip_SeaSend();
+			return;
+		}
 		if (!bNetClientInGame || NetLand_IsActive()) { NetNoclip_Off(); return; }
 		ref rMe = NetClient_GetClient(wClientID);
 		if (sti(rMe.Dead)) { NetNoclip_Off(); return; }

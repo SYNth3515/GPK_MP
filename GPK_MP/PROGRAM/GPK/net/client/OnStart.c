@@ -81,6 +81,7 @@ void NetClient_Heartbeat()
 
 void NetClient_OnEndGame()
 {
+	NetClient_CoopSeaReset();		// COOP s50: the sea of a coop host is gone with the rest
 	NetLand_ClientStop();		// COOP: land duel (Land.c): the location goes away first
 	NetBoard_ClientReset();		// COOP s37: the deck of a boarding: the sea layer is not frozen any more
 	bNetClientInGame = false;
@@ -133,6 +134,10 @@ void NetClient_OnEndGame()
 	Trace("COOP: end: chat");
 	NetClient_DeleteChatEnvironment();
 	Trace("COOP: end: client done");
+	// s53: no coop host any more: the loadout of the profile screen is the net one again (bNCCoop stayed true until the next
+	// connect, NetClient_CoopLoFromProf put the things of the officer into it and NetLand_ProfSaveLo refused to save it)
+	bNCCoop = false;
+	NetClient_CoopLoBack();
 
 	DelEventHandler("NetClient_Heartbeat", "NetClient_Heartbeat");
 	iNetMusicGen = iNetMusicGen + 1;
@@ -298,7 +303,9 @@ void NetClient_OnStartGame(int iMsg)
 			Trace("COOP: cli before ResetSoundScheme");
 			ResetSoundScheme();
 			Trace("COOP: cli before SetMusic");
-			SetMusic("music_sea_battle");
+			// COOP s50h: the sea of the coop host plays the music of single player
+			if (NetClient_CoopSeaMaking()) { NetClient_CoopSeaMusic(); }
+			else { SetMusic("music_sea_battle"); }
 			Trace("COOP: cli OnStartGame ENVIRONMENT done");
 			iCoopHb = 0;
 			SetEventHandler("NetClient_Heartbeat", "NetClient_Heartbeat", 0);
@@ -306,8 +313,12 @@ void NetClient_OnStartGame(int iMsg)
 			PostEvent("NetClient_Heartbeat", 500);
 
 			// random voice 5 seconds after the start of the game
-			SetEventHandler("NetClient_StartupSound", "NetClient_StartupSound", 0);
-			PostEvent("NetClient_StartupSound", 5000);
+			// COOP s50h: not in the sea of the coop host (the voice of a sea game)
+			if (!NetClient_CoopSeaMaking())
+			{
+				SetEventHandler("NetClient_StartupSound", "NetClient_StartupSound", 0);
+				PostEvent("NetClient_StartupSound", 5000);
+			}
 		break;
 		case NSC_STARTGAME_GAMEOVER:
 			NetClient_OnGameOver(iMsg);

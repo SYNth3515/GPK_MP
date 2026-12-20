@@ -28,6 +28,7 @@
 #include "GPK\Net\NetDl.c"		// COOP s47: the maps of RESOURCE\Downloads, sent by the server
 #include "GPK\Net\NetInfo.c"		// COOP s31: the right click shows a description (loadout, buy screen)
 #include "GPK\Net\Client\ServerInfo.c"
+#include "GPK\Net\coop\CoopClient.c"		// COOP s49b: Кооп: Офицеры, the officer
 #include "GPK\Net\Client\PlayerInfo.c"
 
 #include "GPK\Net\Client\Weather\Weather.c"

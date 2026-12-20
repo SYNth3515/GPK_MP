@@ -406,7 +406,15 @@ void FillISpyGlassParameters()
 	{
 	    sTexture = pchar.equip.spyglass;
 	}
-	if (ISpyGlass_IsNet()) { sTexture = NET_SPYGLASS_ID; }	// COOP: the best spyglass in the net game
+	if (ISpyGlass_IsNet())
+	{
+		sTexture = NET_SPYGLASS_ID;	// COOP: the best spyglass in the net game
+		if (NetClient_CoopSpyOn())		// COOP s51: the one of the officer at the sea of the coop host
+		{
+			string sCoopLens = NetClient_CoopSpyId();
+			if (sCoopLens != "") { sTexture = sCoopLens; }
+		}
+	}
 	//log_info(pchar.equip.spyglass);
 	objISpyGlass.lens.texture = "battle_interface\\spyglass\\" + sTexture + ".tga";
 	objISpyGlass.lens.pos = showWindow.left+","+showWindow.top+"," + showWindow.right+","+showWindow.bottom;
@@ -594,6 +602,14 @@ void TelescopeInitParameters(ref fTelescope)
 	aref arItmScope;
 	if( ISpyGlass_IsNet() )
 	{
+		if (NetClient_CoopSpyOn())		// COOP s51: the spyglass of the officer at the sea of the coop host
+		{
+			string sCoopSpy = NetClient_CoopSpyId();
+			if (sCoopSpy != "")
+			{
+				if (Items_FindItem(sCoopSpy, &arItmScope) >= 0) { setTelescopeInitParameters(arItmScope); return; }
+			}
+		}
 		// COOP: the net game does not depend on Items[] / equipment of pchar: parameters of spyglass5 of the single player
 		SendMessage(&objISpyGlass, "lsfll", MSG_TELESCOPE_SET_TYPE, "eye_BestTub.tga", 15.0, 500, 150);
 		return;

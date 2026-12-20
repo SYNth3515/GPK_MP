@@ -9,6 +9,7 @@ void wdmEvent_EncounterCreate()
 	float playerShipX = GetEventData();
 	float playerShipZ = GetEventData();
 	float playerShipAY = GetEventData();
+	if (NetClient_CoopMapOn()) { return; }		// COOP s50v: the encounters and the storms of this map are the ones of the coop host
 	//Skip encounters
 	if(CheckAttribute(worldMap, "noenc") != 0)
 	{
@@ -40,6 +41,7 @@ void wdmEvent_ShipEncounter()
 	float playerShipZ = GetEventData();
 	float playerShipAY = GetEventData();
 	int eshipIndex = GetEventData();	
+	if (NetClient_CoopMapOn()) { return; }		// COOP s50p: the map of the coop host (net\coop\CoopClient.c)
 	if (CheckAttribute(pchar, "SkipEshipIndex") && pchar.SkipEshipIndex == eshipIndex) return; // boal
 	pchar.eshipIndex = eshipIndex;
 	LaunchMapScreen();
@@ -224,6 +226,7 @@ ref wdmEncounterDelete()
 #event_handler("WorldMap_GetMoral", "wdmGetMoral");
 float wdmGetMoral()
 {
+	if (NetClient_CoopMapOn()) { return 50.0; }		// COOP s50p
 	int iMorale = 0;
 	int cn = -1;
 	int iRealCompNum = 0;
@@ -243,6 +246,7 @@ float wdmGetMoral()
 #event_handler("WorldMap_GetFood", "wdmGetFood");
 float wdmGetFood()
 {
+	if (NetClient_CoopMapOn()) { return 30.0; }		// COOP s50p
 	return makefloat(CalculateFood());
 }
 //  квестовый отлов входа в море по начилию НПС в случайке

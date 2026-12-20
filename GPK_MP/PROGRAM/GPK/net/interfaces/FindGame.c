@@ -16,6 +16,7 @@ bool bMasterNoAnswer = false;	// COOP s47d: the master did not answer: the Inter
 bool bFGConnectPending = false;	// P2P: waiting for the host to open its NAT before the connect request is sent
 #define FG_PUNCH_DELAY		700		// ms between the punch request and the connect request
 #define FG_P2P_RESEND		1500	// COOP s47: ms between the copies of the connect request until the host answers
+bool bFGConnLan = false;		// s91c: a LAN address: the request again too, no punch
 bool bFGP2PConnect = false;		// COOP s47: a connect to an Internet address: the request is sent again until an answer
 int iFGP2PTime = 0;
 int iFGP2PAnswers = 0;
@@ -157,6 +158,7 @@ void InitInterface(string iniName)
 	CheckButton_SetState("CHECKBUTTONS_GAMETYPES", 3, bFG_DefendConvoy);
 	CheckButton_SetState("CHECKBUTTONS_GAMETYPES", 4, bFG_CaptureTheFort);
 	CheckButton_SetState("CHECKBUTTONS_GAMETYPES", 5, bFG_LandDuel);
+	CheckButton_SetState("CHECKBUTTONS_GAMETYPES", 6, bFG_Coop);	// COOP s49e
 
 	// COOP s27: the window "Подробно"
 	XI_WindowShow("WND_DETAILS", false);
@@ -204,6 +206,9 @@ void InitInterface(string iniName)
 	bFGInitDone = true;
 	PostEvent("FG_InitialRefresh", 300);
 
+	// COOP s49f: back from a location of the coop host (he went to the sea): his window again
+	if (bNCCoop && bNetClientConnected) { FG_CoopReshow(); }
+	if (bNCCoopRejoin) { FG_CoopRejoinShow(); }		// COOP s49l: the host loads a save: connect again
 	// COOP: the preview (net\Land.c: NetPreview_*): the client joins the local server of the preview at once
 	if (iNetPreview > 0)
 	{
@@ -571,12 +576,56 @@ void FG_SelectEmptyServer()
 
 void FG_ClientAccepted()
 {
+	if (bNCCoopRejoin) { FG_CoopRejoinStop(); }		// COOP s49l
+	if (bNCCoop) { FG_CoopShow(); return; }		// COOP s49b: Кооп: Офицеры: no lobby
 	// COOP s47: the map of the server is downloaded first (net\NetDl.c), the window of the connect shows it
 	if (NetDl_CliBusy()) { FG_DlShow(); return; }
 	IDoExit(RC_INTERFACE_NET_BUY);
 }
 
 bool bFGDownloading = false;
+
+// COOP s49b: Кооп: Офицеры. The connect window stays: it shows the host (net\coop\CoopClient.c); "Отмена" leaves
+bool bFGCoopWait = false;
+
+void FG_CoopShow()
+{
+	FG_CoopShowEx(true);
+}
+
+void FG_CoopShowEx(bool bJoin)
+{
+	DelEventHandler("frame", "FG_OnTryConnectFrame");
+	bFGCoopWait = true;
+	StringCollection_SetText("STRINGS_TRYCONNECT", 1, "#Кооп: Офицеры");
+	SetFormatedText("TEXT_TRYCONNECT", NetClient_CoopStateText());
+	SetFormatedText("TEXT_TRYCONNECT_TIMER", "");
+	SetEventHandler("NCEvent_CoopState", "FG_OnCoopState", 0);
+	SetEventHandler("NCEvent_StartGame", "FG_CoopStartGame", 0);		// COOP s49f: the location of the host loads
+	if (bJoin) { NetClient_CoopSendJoin(); }
+}
+
+// COOP s49f: the host stands in a location: the window goes, the location loads (net\Land.c NetLand_StartLocal)
+void FG_CoopStartGame()
+{
+	bFGCoopWait = false;
+	IDoExit(RC_INTERFACE_DO_NOTHING);
+}
+
+// COOP s49f: the host has left the location: the window of the coop again (net\coop\CoopClient.c NetClient_CoopWaitShow)
+void FG_CoopReshow()
+{
+	XI_WindowShow("WND_TRYCONNECT", true);
+	XI_WindowDisable("WND_TRYCONNECT", false);
+	SetCurrentNode("BTN_TRYCONNECT_CANCEL");
+	SetEventHandler("OnTryConnectCancel", "FG_OnTryConnectCancel", 0);
+	FG_CoopShowEx(false);
+}
+
+void FG_OnCoopState()
+{
+	SetFormatedText("TEXT_TRYCONNECT", NetClient_CoopStateText());
+}
 
 void FG_DlShow()
 {
@@ -613,6 +662,7 @@ void FG_OnDlDone()
 
 void FG_ClientRejectedWindow(string sReason)
 {
+	if (bNCCoopRejoin) { FG_CoopRejoinStop(); }		// COOP s49l
 	NetPreview_Abort("the connection is refused");		// COOP
 	XI_WindowDisable("WND_LANSERVER", true);
 	XI_WindowDisable("WND_INETSERVER", true);
@@ -657,6 +707,7 @@ void FG_ClientNeedServerPassword()
 
 void FG_ClientNeedPasswordWindow(string sNeedPassword)
 {
+	if (bNCCoopRejoin) { FG_CoopRejoinStop(); }		// COOP s49l
 	XI_WindowDisable("WND_LANSERVER", true);
 	XI_WindowDisable("WND_INETSERVER", true);
 	XI_WindowDisable("WND_FAVSERVER", true);
@@ -755,7 +806,10 @@ void FG_TabFavorites()
 
 void IDoExit(int exitCode)
 {
+	DelEventHandler("frame", "FG_CoopRejoinFrame");		// COOP s49l
 	FG_DlEnd();		// COOP s47
+	DelEventHandler("NCEvent_CoopState", "FG_OnCoopState");		// COOP s49b
+	DelEventHandler("NCEvent_StartGame", "FG_CoopStartGame");		// COOP s49f
 	DelEventHandler("frame", "FG_OnTryConnectFrame");
 	DelEventHandler("FG_PreviewConnect", "FG_PreviewConnect");
 	DelEventHandler("NCEvent_Client_Accepted", "FG_ClientAccepted");
@@ -850,6 +904,7 @@ void FG_CheckButtonChange()
 				case 3: 	bFG_DefendConvoy = iState;		break;
 				case 4: 	bFG_CaptureTheFort = iState;	break;
 				case 5: 	bFG_LandDuel = iState;			break;
+				case 6: 	bFG_Coop = iState;				break;	// COOP s49e
 			}
 		break;
 	}
@@ -872,11 +927,14 @@ bool IsFilterOk(ref rServer)
 	if (sti(rServer.GameType) == NETGAME_NAVAL && !bFG_TeamDeathmatch) { return false; }
 	if (sti(rServer.GameType) == NETGAME_CONVOY && !bFG_DefendConvoy) { return false; }
 	if (sti(rServer.GameType) == NETGAME_FORT && !bFG_CaptureTheFort) { return false; }
+	if (sti(rServer.GameType) == NETGAME_COOP && !bFG_Coop) { return false; }	// COOP s49e
 
-	// check credit
-	if (sti(rServer.Credit) < iFG_Credit) { return false; }
-	// check max ship class
-	if (sti(rServer.MaxClass) < iFG_MaxShipClass) { return false; }
+	// check credit, max ship class (COOP s49d: a coop host has neither, its server is not dropped by them)
+	if (sti(rServer.GameType) != NETGAME_COOP)
+	{
+		if (sti(rServer.Credit) < iFG_Credit) { return false; }
+		if (sti(rServer.MaxClass) < iFG_MaxShipClass) { return false; }
+	}
 	// check ping
 	if (sti(rServer.Ping) > iFG_Ping) { return false; }
 
@@ -1336,8 +1394,15 @@ void FG_OnConnectOk()
 	FG_ParseIPPort(GameInterface.EDITBOX_CONNECT_IP.str, &sCurrentIP, &sCurrentPort);
 
 	// P2P: ask the master server to tell the host about us (opens the NAT of the host), then connect. LAN addresses connect at once
+	bFGConnLan = false;
 	if (FG_IsPrivateIP(sCurrentIP))
 	{
+		// s91c: the request again every 1.5 s until the server answers (it was sent once: a server that came up a moment later
+		// was not found, the window only counted down)
+		bFGConnLan = true;
+		bFGP2PConnect = true;
+		iFGP2PTime = 0;
+		iFGP2PAnswers = iNCConnectAnswers;
 		NetClient_TryConnect(sCurrentIP, sti(sCurrentPort));
 	}
 	else
@@ -1389,7 +1454,7 @@ void FG_OnTryConnectFrame()
 			{
 				iFGP2PTime = 0;
 				bFGP2PPunch = !bFGP2PPunch;
-				if (bFGP2PPunch) { FG_RequestPunch(sCurrentIP, sti(sCurrentPort)); }
+				if (bFGP2PPunch && !bFGConnLan) { FG_RequestPunch(sCurrentIP, sti(sCurrentPort)); }
 				Trace("P2P: connect request again to " + sCurrentIP + ":" + sCurrentPort);
 				NetClient_TryConnect(sCurrentIP, sti(sCurrentPort));
 			}
@@ -1407,6 +1472,17 @@ void FG_OnTryConnectFrame()
 
 void FG_OnTryConnectCancel()
 {
+	if (bNCCoopRejoin) { FG_CoopRejoinStop(); }		// COOP s49l
+	// COOP s49b: the officer leaves the coop host: the connection goes, the client is made again
+	if (bFGCoopWait)
+	{
+		bFGCoopWait = false;
+		DelEventHandler("NCEvent_CoopState", "FG_OnCoopState");
+		DelEventHandler("NCEvent_StartGame", "FG_CoopStartGame");		// COOP s49f
+		StringCollection_SetText("STRINGS_TRYCONNECT", 1, "capFG_TryConnect");
+		Net_DeleteClient();
+		Net_CreateClient();
+	}
 	// COOP s47: the download of the map is cancelled: we are connected already, the client is made again
 	if (bFGDownloading)
 	{
@@ -1854,4 +1930,51 @@ void NetInterface_UpdateFavoriteServer(string sName, string sIP, int wPort, bool
 		}
 	}
 	if (iCurrentServersList == NET_FG_FAVORITE) { FG_FilterChange(); }
+}
+
+// COOP s49l: the coop host loads a save (net\coop\CoopClient.c NetClient_CoopRejoin*): the window of the connect connects to
+// his address again every 4 s until his new server takes us (FG_ClientAccepted: the window of the coop) or 3 minutes are over
+int iFGCoopRjTry = 0;
+
+void FG_CoopRejoinShow()
+{
+	XI_WindowShow("WND_TRYCONNECT", true);
+	XI_WindowDisable("WND_TRYCONNECT", false);
+	SetCurrentNode("BTN_TRYCONNECT_CANCEL");
+	SetEventHandler("OnTryConnectCancel", "FG_OnTryConnectCancel", 0);
+	StringCollection_SetText("STRINGS_TRYCONNECT", 1, "#Кооп: Офицеры");
+	sCurrentIP = NCCoopRj.Addr;
+	sCurrentPort = NCCoopRj.Port;
+	NetClient.NickName = NCCoopRj.Nick;		// s50v: the client of the main menu
+	NetClient.Password = NCCoopRj.Pass;
+	NetClient.ServerPassword = NCCoopRj.SPass;
+	iFGCoopRjTry = 1000;		// the first try in 3 s: the host is still loading
+	SetEventHandler("frame", "FG_CoopRejoinFrame", 0);
+	FG_CoopRejoinFrame();
+}
+
+void FG_CoopRejoinStop()
+{
+	bNCCoopRejoin = false;
+	DelEventHandler("frame", "FG_CoopRejoinFrame");
+}
+
+void FG_CoopRejoinFrame()
+{
+	if (!bNCCoopRejoin) { DelEventHandler("frame", "FG_CoopRejoinFrame"); return; }
+	int iLeft = iNCCoopRejoinUntil - Net_GetTickCount();
+	if (iLeft <= 0)
+	{
+		Trace("COOP s49l: the host has not come back in 3 minutes");
+		FG_CoopRejoinStop();
+		FG_OnTryConnectCancel();
+		return;
+	}
+	SetFormatedText("TEXT_TRYCONNECT", "Хост загружает сохранение. Переподключение к " + sCurrentIP + ":" + sCurrentPort + "...");
+	SetFormatedText("TEXT_TRYCONNECT_TIMER", "Ожидание хоста: ещё " + (iLeft / 1000) + " с");
+	iFGCoopRjTry = iFGCoopRjTry + iRealDeltaTime;
+	if (iFGCoopRjTry < 4000) { return; }
+	iFGCoopRjTry = 0;
+	if (!FG_IsPrivateIP(sCurrentIP)) { FG_RequestPunch(sCurrentIP, sti(sCurrentPort)); }
+	NetClient_TryConnect(sCurrentIP, sti(sCurrentPort));
 }

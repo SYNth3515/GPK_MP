@@ -351,7 +351,7 @@ float Fort_CannonDamage()
 	//Log_info("fDamage " + fDamage + " fDistance " + fDistance + " fDistanceMul" + fDistanceMul + " fHullDamage " + fHullDamage);
 	fDamage = (fDamage + fDamagePiece);
 	//Log_info("fDamagePiece " + fDamage);
-	if (iBallCharacterIndex == nMainCharacterIndex)
+	if (iBallCharacterIndex == nMainCharacterIndex || CheckAttribute(rBallCharacter, "CoopOfficer"))		// COOP s63: the ship of a coop player is the squadron of the host
 	{
 		int iRelation = SeaAI_GetRelation(iFortCharacterIndex, iBallCharacterIndex);
 		if (iRelation != RELATION_ENEMY)

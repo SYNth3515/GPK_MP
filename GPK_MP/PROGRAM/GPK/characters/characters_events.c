@@ -80,7 +80,7 @@ void chrCharacterEntryToLocator()
 				chrWaitReloadIsNoLink = false;
 			}else{
 				lockedReloadLocator = "";
-				if(chrIsNowEnableReload() != true)
+				if(!chrCoopReloadIcon())		// COOP s77
 				{
 					Log_SetActiveAction("Closed");
 				}else{
@@ -157,6 +157,7 @@ bool chrCheckReloadLocatorSkip(aref loc,string locator)
 	}
 	// такого локатора нет в реале - значит скипаем его
 	if( n<num ) return false;
+	if (loc.id == "My_Deck" && locator == "reload2") { if (NetClient_CoopDoorIcon(loc, locator) >= 0) { return false; } }		// COOP s87: the ladder of the hold of a coop player (no reload.l2 here: GPK\ShipWalk.c runs on the host) has its icon too
 	return true;
 }
 
@@ -329,7 +330,9 @@ ref funcGetWeaponID()
 	int iTemp = GetCharacterIndex(nCharIdx);
 	if (iTemp != -1)
 	{
-		string bladeId = characters[iTemp].equip.blade; 
+		// COOP s49n: the copies of the NPC of a net game may have no blade (a musketeer): no "missed attribute", the answer is given
+		string bladeId = "";
+		if (CheckAttribute(&characters[iTemp], "equip.blade")) { bladeId = characters[iTemp].equip.blade; } 
 		if (findsubstr(bladeId, "topor" , 0) != -1)	g_strRetParam = "topor";
 	}	
 	return &g_strRetParam;
@@ -343,7 +346,7 @@ void chrChangeReloadStateHndl()
 void chrCheckChangeOpenState()
 {
 	if(chrWaitReloadLocator == "") return;
-	if(chrIsNowEnableReload() != true)
+	if(!chrCoopReloadIcon())		// COOP s77
 	{
 		Log_SetActiveAction("Closed");
 	}else{
@@ -358,3 +361,12 @@ bool chrIsEnableReload()
 	return true;
 }
 
+
+// COOP s77: a coop player asks the host for the doors (net\coop\CoopClient.c NetClient_CoopDoorIcon): his net location keeps them
+// shut, the icon shows the door as it is. Single player: chrIsNowEnableReload as before
+bool chrCoopReloadIcon()
+{
+	int iCoopIcon = NetClient_CoopDoorIcon(chrWaitLocationRef, chrWaitReloadLocator);
+	if (iCoopIcon >= 0) { return iCoopIcon == 1; }
+	return chrIsNowEnableReload();
+}

@@ -155,6 +155,7 @@ void Exit()
     	DelEventHandler("My_eCompTurn","CompTurn");
     	DelEventHandler("My_eCheckGame","CheckGame");
 
+        if (NetClient_CoopGameOver(iHeroWin, iHeroLose)) { interfaceResultCommand = RC_INTERFACE_SALARY_EXIT; EndCancelInterface(true); return; }		// COOP s78: the game of the coop host on the machine of a player
         if (sti(pchar.GenQuest.Dice.SitType) == true)
     	{
             DoQuestCheckDelay("exit_sit", 0.6);
@@ -171,6 +172,7 @@ void Exit()
     	WaitDate("",0,0,0, 0, iTurnGame*15);
     	bQuestCheckProcessFreeze = false;
     	RefreshLandTime();
+    	Event("ShipWalk_GameEnd");		// COOP s75: an officer gets his own money back (GPK\ShipWalk.c)
     	EndCancelInterface(true);
 
 	}

@@ -255,6 +255,7 @@ void LAi_CharacterPostLogin(ref location)
 		CreatTenochtitlan(location);
 		CreatTenochtitlanInside(location);
 		CreatDesMoines(location);
+		CreateShipWalk(location);		// COOP s75: the sailors on our deck
 		//Расставляем квестовых энкоунтеров
 		LAi_CreateEncounters(location); //eddy. монстры не нужны здесь
 		/// ОЗГи

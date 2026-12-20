@@ -497,7 +497,7 @@ void OnShipScrollChange()
 		// на одном корабле
 		SetFoodShipInfo(xi_refCharacter, "FOOD_SHIP");
 		// еда <--
-		if (GetRemovable(xi_refCharacter)) // считаем только своих, а то вских сопровождаемых кормить!!!
+		if (CoopRmv_ship(xi_refCharacter)) // считаем только своих, а то вских сопровождаемых кормить!!!
 		{
 		    // для каждого корабля учитываем класс и считаем отдельно
 		    SetFormatedText("MONEY_SHIP", "Содержание корабля: " + NewStr() + FindRussianMoneyString(GetSalaryForShip(xi_refCharacter)));
@@ -784,7 +784,7 @@ void ShowItemInfo()
 		XI_WindowShow("QTY_WINDOW", true);
 		XI_WindowDisable("MAIN_WINDOW", true);
 		SetCurrentNode("QTY_CANCEL_BUTTON");
-		if (GetRemovable(xi_refCharacter))
+		if (CoopRmv_ship(xi_refCharacter))
 		{
 		    SetSelectable("QTY_OK_BUTTON", true);
 		}
@@ -796,7 +796,7 @@ void ShowItemInfo()
 	    if (sti(GameInterface.(CurTable).(CurRow).index) == GOOD_POWDER)
 	    {
 	        SetNodeUsing("QTY_BOMB_BUTTON", true);
-	        if (bSeaActive && !bAbordageStarted && GetRemovable(xi_refCharacter))
+	        if (bSeaActive && !bAbordageStarted && CoopRmv_ship(xi_refCharacter))
 	        {
 	            SetSelectable("QTY_BOMB_BUTTON", true);
 	        }
@@ -874,7 +874,7 @@ void TransactionOK()
 
     SetCharacterGoods(xi_refCharacter, iCurGoodsIdx, iShipQty);
     
-    if (!GetRemovable(xi_refCharacter)) return;
+    if (!CoopRmv_ship(xi_refCharacter)) return;
 	if (nTradeQuantity > 0)
 	{
 		DropGoodsToSeaFromInterface(iCurGoodsIdx, nTradeQuantity); // остается плавать в море
@@ -910,7 +910,7 @@ void ChangeQTY_EDIT()
 	SetCharacterGoods(xi_refCharacter, iCurGoodsIdx, iShipQty);
 	if (iWeight > 0)
 	{
-		RemoveCharacterGoods(xi_refCharacter, iCurGoodsIdx, iWeight);
+		CoopRemG_ship(xi_refCharacter, iCurGoodsIdx, iWeight);
 	}
 	OnShipScrollChange();
 	///iWeight = GetGoodWeightByType(iCurGoodsIdx, sti(GameInterface.qty_edit.str));
@@ -920,28 +920,28 @@ void ChangeQTY_EDIT()
 
 void REMOVE_ALL_BUTTON()  // продать все
 {
-	if (!GetRemovable(xi_refCharacter)) return;
+	if (!CoopRmv_ship(xi_refCharacter)) return;
 	GameInterface.qty_edit.str = iShipQty;
 	ChangeQTY_EDIT();
 }
 
 void ADD_ALL_BUTTON()  // купить все
 {
-	if (!GetRemovable(xi_refCharacter)) return;
+	if (!CoopRmv_ship(xi_refCharacter)) return;
 	GameInterface.qty_edit.str = 0;
 	ChangeQTY_EDIT();
 }
 
 void REMOVE_BUTTON()  // продать
 {
-	if (!GetRemovable(xi_refCharacter)) return;
+	if (!CoopRmv_ship(xi_refCharacter)) return;
 	GameInterface.qty_edit.str = (sti(GameInterface.qty_edit.str) + iUnits);
 	ChangeQTY_EDIT();
 }
 
 void ADD_BUTTON()  // купить
 {
-	if (!GetRemovable(xi_refCharacter)) return;
+	if (!CoopRmv_ship(xi_refCharacter)) return;
 	GameInterface.qty_edit.str = (sti(GameInterface.qty_edit.str) - iUnits);
 	if (sti(GameInterface.qty_edit.str) < 0) GameInterface.qty_edit.str = 0;
 	ChangeQTY_EDIT();
@@ -956,7 +956,7 @@ void DropGoodsToSeaFromInterface(int iGoodIndex, int iQuantity)
 
 	if (CheckAttribute(xi_refCharacter, "Ship.Cargo.Goods."+sGood))
 	{		
-		RemoveCharacterGoods(xi_refCharacter, iGoodIndex, iQuantity);
+		CoopRemG_ship(xi_refCharacter, iGoodIndex, iQuantity);
 		if (bSeaActive && !bAbordageStarted)  // море, но не каюта
 		{
 			iQuantity = iQuantity / sti(Goods[iGoodIndex].Units);
@@ -1004,7 +1004,7 @@ void ShipChange()
 			SetFormatedText("REMOVE_WINDOW_TEXT", "Использование способности 'спасение на шлюпке' позволяет обмениваться с кораблями в бою. Продолжить?");
 			SetSelectable("REMOVE_ACCEPT_OFFICER", true);	
 		}
-		if (!GetRemovable(xi_refCharacter))
+		if (!CoopRmv_ship(xi_refCharacter))
 		{
 			SetFormatedText("REMOVE_WINDOW_TEXT", "Обмен с кораблем этого компаньона невозможен.");
 			SetSelectable("REMOVE_ACCEPT_OFFICER", false);
@@ -1112,7 +1112,7 @@ void ShowCannonsMenu()
 	{
 		SetSelectable("CANNONS_OK", true);
 	}
-	if (!GetRemovable(xi_refCharacter))
+	if (!CoopRmv_ship(xi_refCharacter))
 	{
 		SetSelectable("CANNONS_OK", false);
 	}
@@ -1497,4 +1497,36 @@ int GetPartitionAmount(string _param)
 {
     if (!CheckAttribute(Pchar, _param)) return 0;
     return sti(Pchar.(_param));
+}
+
+// COOP s58: the officer of a coop player is NonRemovable (the leadership of the host), his ship is a removable one here
+bool CoopRmv_ship(ref _rRmv)
+{
+	if (CheckAttribute(_rRmv, "CoopOfficer")) { return true; }
+	return GetRemovable(_rRmv);
+}
+
+// COOP s59: AddCharacterGoods / RemoveCharacterGoods (characters\characterUtilite.c) load only the removable companions of the
+// character: the ship of a coop officer (NonRemovable) got nothing and the money was gone. His own hold takes them here.
+int CoopAddG_ship(ref _rG, int _gG, int _qG)
+{
+	if (!CheckAttribute(_rG, "CoopOfficer")) { return AddCharacterGoods(_rG, _gG, _qG); }
+	string sGG = Goods[_gG].name;
+	int iFG = GetGoodQuantityByWeight(_gG, GetCargoFreeSpace(_rG));
+	if (iFG < 0) { iFG = 0; }
+	if (iFG > _qG) { iFG = _qG; }
+	int iHaveG = 0;
+	if (CheckAttribute(_rG, "Ship.Cargo.Goods." + sGG)) { iHaveG = sti(_rG.Ship.Cargo.Goods.(sGG)); }
+	_rG.Ship.Cargo.Goods.(sGG) = iHaveG + iFG;
+	RecalculateCargoLoad(_rG);
+	if (iFG < _qG) { return false; }
+	return true;
+}
+
+int CoopRemG_ship(ref _rG, int _gG, int _qG)
+{
+	if (!CheckAttribute(_rG, "CoopOfficer")) { return RemoveCharacterGoods(_rG, _gG, _qG); }
+	string sGG = Goods[_gG].name;
+	if (!CheckAttribute(_rG, "Ship.Cargo.Goods." + sGG)) { return false; }
+	return RemoveCharacterGoodsSelf(_rG, _gG, _qG);
 }

@@ -63,13 +63,21 @@ aref NetClient_GetCurrentWeather()
 
 void NetClient_CreateWeatherEnvironment(int iMsg)
 {
+	string sWeatherIdM = NMGetString(iMsg);
+	// WIND SYNC: base wind from the server (written right after the weather id in NetServer_CreateWeatherEnvironment)
+	float fWAngleM = NMGetFloat(iMsg);
+	float fWSpeedM = NMGetFloat(iMsg);
+	NetClient_CreateWeatherEnvironmentId(sWeatherIdM, fWAngleM, fWSpeedM);
+}
+
+// COOP s62: the same without a message (the weather of the sea of the coop host: net\coop\CoopClient.c NetClient_CoopSeaWhrSet)
+void NetClient_CreateWeatherEnvironmentId(string sWeatherID, float fWAngle, float fWSpeed)
+{
 	iClientCurWeatherNum = 0;
-	string sWeatherID = NMGetString(iMsg);
 	Trace("COOP: cli weather id=" + sWeatherID);
 
-	// WIND SYNC: base wind from the server (written right after the weather id in NetServer_CreateWeatherEnvironment)
-	fClientWeatherAngle = NMGetFloat(iMsg);
-	fClientWeatherSpeed = NMGetFloat(iMsg);
+	fClientWeatherAngle = fWAngle;
+	fClientWeatherSpeed = fWSpeed;
 	fClientWeatherDelta = 0.0;
 
 	Trace("COOP: cli base wind angle=" + fClientWeatherAngle + " speed=" + fClientWeatherSpeed);

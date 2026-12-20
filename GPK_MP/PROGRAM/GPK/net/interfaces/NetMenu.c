@@ -484,8 +484,22 @@ void NetMenu_FillTable()
 	GameInterface.TABLE_ADMIN.hr.td4.scale = 0.85;
 
 	int iRow = 0;
+	// COOP s49n: the coop host is no client of his server: his row comes first (the commands about him go to COOP_HOST_ID)
+	if (bNCCoop)
+	{
+		iRow++;
+		string sHRow = "tr" + iRow;
+		string sHName = "Хост";
+		if (CheckAttribute(&NCClients[COOP_HOST_ID], "NickName")) { sHName = NCClients[COOP_HOST_ID].NickName; }
+		GameInterface.TABLE_ADMIN.(sHRow).ClientID = COOP_HOST_ID;
+		GameInterface.TABLE_ADMIN.(sHRow).td1.str = sHName + " (хост)";
+		GameInterface.TABLE_ADMIN.(sHRow).td2.str = "+";
+		GameInterface.TABLE_ADMIN.(sHRow).td3.str = "";
+		GameInterface.TABLE_ADMIN.(sHRow).td4.str = "";
+	}
 	for (i=0; i<NET_MAXCLIENTS; i++)
 	{
+		if (bNCCoop && i == COOP_HOST_ID) { continue; }
 		if (!sti(NCClients[i].Use)) { continue; }
 
 		iRow++;
@@ -1007,6 +1021,7 @@ void NetMenu_OnAdmFreecam()
 void NetMenu_OpenBots()
 {
 	if (!bNetClientIsAdmin) { return; }
+	if (bNCCoop) { NetClient_AdminSend(NET_ADMIN_BOT_DELETE, DST_INVALID, 0.0); return; }		// COOP s64: the bots of the coop host go (no list)
 	NetMenu_Show("bots");
 	NetMenu_FillBots();
 	NetMenu_BotOptsUpdate();

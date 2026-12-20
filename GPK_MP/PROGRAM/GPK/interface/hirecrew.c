@@ -241,7 +241,7 @@ void SetDescription()
 			refCharacter = characterFromID(sChrId);
 			QtyMax = GetCargoFreeSpace(refCharacter);
 			SetBackupQty();
-			if (GetRemovable(refCharacter))
+			if (CoopRmv_hirecrew(refCharacter))
 			{
 			    SetSelectable("QTY_OK_BUTTON", true);
 			}
@@ -350,7 +350,7 @@ void TransactionOK()
 		return;
 	}
 
-    if (!GetRemovable(refCharacter)) return;
+    if (!CoopRmv_hirecrew(refCharacter)) return;
     
  	if (BuyOrSell == 1) // BUY  нанять
 	{
@@ -481,7 +481,7 @@ void ChangeQTY_EDIT()
 void REMOVE_ALL_BUTTON()  // продать все (уволить)
 {
 	GetBackupQty();	// вернем все как было
-	if (!GetRemovable(refCharacter)) return;
+	if (!CoopRmv_hirecrew(refCharacter)) return;
 	GameInterface.qty_edit.str = -GetCrewQuantity(refCharacter);
 	BuyOrSell = 0;
 	ChangeQTY_EDIT();
@@ -490,7 +490,7 @@ void REMOVE_ALL_BUTTON()  // продать все (уволить)
 void ADD_ALL_BUTTON()  // купить все
 {
 	GetBackupQty();	// вернем все как было
-	if (!GetRemovable(refCharacter)) return;
+	if (!CoopRmv_hirecrew(refCharacter)) return;
 	GameInterface.qty_edit.str = GetCrewQuantity(refTown);
 	BuyOrSell = 0;
 	ChangeQTY_EDIT();
@@ -498,7 +498,7 @@ void ADD_ALL_BUTTON()  // купить все
 
 void REMOVE_BUTTON()  // продать
 {
-	if (!GetRemovable(refCharacter)) return;
+	if (!CoopRmv_hirecrew(refCharacter)) return;
 	if (BuyOrSell == 0)
     {
         GameInterface.qty_edit.str = -1;
@@ -520,7 +520,7 @@ void REMOVE_BUTTON()  // продать
 
 void ADD_BUTTON()  // купить
 {
-	if (!GetRemovable(refCharacter)) return;
+	if (!CoopRmv_hirecrew(refCharacter)) return;
 	if (BuyOrSell == 0)
     {
         GameInterface.qty_edit.str = 1;
@@ -538,4 +538,11 @@ void ADD_BUTTON()  // купить
 		BuyOrSell = 0;
 	}
 	ChangeQTY_EDIT();
+}
+
+// COOP s58: the officer of a coop player is NonRemovable (the leadership of the host), his ship is a removable one here
+bool CoopRmv_hirecrew(ref _rRmv)
+{
+	if (CheckAttribute(_rRmv, "CoopOfficer")) { return true; }
+	return GetRemovable(_rRmv);
 }

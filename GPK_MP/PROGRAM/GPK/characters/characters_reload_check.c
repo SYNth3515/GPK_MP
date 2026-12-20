@@ -89,6 +89,7 @@ bool chrCheckReloadLink(ref loc, string reloadLocatorName)
 		at = GetAttributeN(rl, i);
 		if(at.name == reloadLocatorName)
 		{
+			if (NetClient_CoopDoorIcon(loc, reloadLocatorName) >= 0) return 1;		// COOP s78
 			if(FindLocation(at.go) > 0) 
 			{
 				// boal -->
@@ -111,6 +112,7 @@ bool chrCheckReloadLink(ref loc, string reloadLocatorName)
 			return 0;
 		}
 	}
+	if (loc.id == "My_Deck" && reloadLocatorName == "reload2") { if (NetClient_CoopDoorIcon(loc, reloadLocatorName) >= 0) return 1; }		// COOP s79: the ladder of the hold (GPK\ShipWalk.c) is a door of the host only
 	return 0;
 }
 

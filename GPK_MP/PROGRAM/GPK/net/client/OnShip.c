@@ -75,7 +75,7 @@ void NetClient_ShipSetSailState(float fNewSailState)
 	NMAddByte(iSMsg, NC_SHIP);
 	NMAddByte(iSMsg, NSC_SHIP_SETSAILSTATE);
 	NMAddByte(iSMsg, makeint(fNewSailState * 2.0));
-	NetClient_SendMessage(iSMsg, false);
+	NetClient_SendMessage(iSMsg, NetClient_CoopSeaOn());		// COOP s50y: the coop host sets the sails of our ship
 	NMDelete(iSMsg);
 }
 
@@ -107,6 +107,9 @@ void NetClient_ShipControlActivation()
 {
 	string sControl = GetEventData();
 	Trace("COOP: ctl " + sControl + " deckOn=" + NCDeckCamera.On + " shipOn=" + NCShipCamera.On + " canFire=" + NCDeckCamera.IsCanFire + " camPos=" + NCDeckCamera.Pos.x + "," + NCDeckCamera.Pos.y + "," + NCDeckCamera.Pos.z + " camDir=" + NCDeckCamera.Dir.x + "," + NCDeckCamera.Dir.y + "," + NCDeckCamera.Dir.z);
+	// s54: F2 of a coop officer at sea (the key comes here as IExit_F2 / toplist, the handler of net\interfaces\Interface.c was
+	// not reached): his windows
+	if (bNCCoop) { if (sControl == "IExit_F2" || sControl == "toplist") { NetClient_CoopF2Key(sControl); return; } }
 
 	bool bSend = false;
 
@@ -142,7 +145,9 @@ void NetClient_ShipControlActivation()
 		case "Ship_Fire":
 			if (sti(NCDeckCamera.On))
 			{
-				if (sti(NCDeckCamera.IsCanFire) && COOP_CliCamOk())
+				bool bCoopCanF = sti(NCDeckCamera.IsCanFire);
+				if (NetClient_CoopSeaOn()) { bCoopCanF = true; }		// COOP s50q: the host fires his cannons for us (no NC_CAMERA answer in a coop game)
+				if (bCoopCanF && COOP_CliCamOk())
 				{
 					NMAddByte(iSMsg, NSC_SHIP_FIRE);
 					NMAddByte(iSMsg, 1);
@@ -178,7 +183,7 @@ void NetClient_ShipControlActivation()
 		case "hk_charge3": NetClient_PlayChargeVoice(3); NetClient_ShipChangeCharge("Knippels"); break;
 		case "hk_charge4": NetClient_PlayChargeVoice(4); NetClient_ShipChangeCharge("Bombs"); break;
 	}
-	if (bSend) { NetClient_SendMessage(iSMsg, false); }
+	if (bSend) { NetClient_SendMessage(iSMsg, NetClient_CoopSeaOn()); }		// COOP s50q: a shot for the coop host is guaranteed
 
 	NMDelete(iSMsg);
 }
@@ -599,7 +604,9 @@ void NetClient_OnShipInfo(int iMsg)
 	ref rClient = NetClient_GetClient(wOurClientID);
 	int iMsgServerTime = NMGetDword(iMsg);
 
-	rClient.Ship.SailState = NMGetByte(iMsg) / 2.0;
+	int iSailB = NMGetByte(iMsg);
+	if (NetClient_CoopSeaOn()) { rClient.Ship.SailState = makefloat(iSailB) / 200.0; }		// COOP s50f: the coop host sends hundredths x2
+	else { rClient.Ship.SailState = iSailB / 2.0; }
 	
 	float x = NMGetFloat(iMsg);
 	float y = NMGetFloat(iMsg);
@@ -614,6 +621,7 @@ void NetClient_OnShipInfo(int iMsg)
 	float sz = NMGetFloat(iMsg);
 
 	float fHP = NMGetWord(iMsg);
+	if (NetClient_CoopSeaOn()) { if (CheckAttribute(rClient, "CoopHPK")) { fHP = fHP * stf(rClient.CoopHPK); } }		// COOP s63: the units of the net ship
 
 	float fCrew = NMGetWord(iMsg);
 	int iBallsNum = NMGetWord(iMsg);
@@ -673,7 +681,7 @@ void NetClient_OnShipInfo(int iMsg)
 	rClient.Ship.Speed.y = sy;
 	rClient.Ship.Speed.z = sz;
 
-	rClient.Ship.Goods.(sBallName) = iBallsNum;
+	if (!NetClient_CoopSeaOn()) { rClient.Ship.Goods.(sBallName) = iBallsNum; }		// COOP s51: the host sends them (NSC_COOP_SEAHUD), here 0
 
 	if (iHits + iMisses > 0) 
 		{ rClient.Stat.Accuracy = makeint((iHits * 100) / (iHits + iMisses)); }
@@ -769,7 +777,11 @@ void NetClient_ShipDetonateSmall()
 	float y = stf(arClientShip.Pos.y);
 	float z = stf(arClientShip.Pos.z);
 
-	if (y > -3.0)
+	// COOP s64: a ship of the coop sea does not sink that deep: the explosions went on for ever (12 at most)
+	int iSmallN = 0;
+	if (CheckAttribute(rClient, "DetSmallN")) { iSmallN = sti(rClient.DetSmallN); }
+	rClient.DetSmallN = iSmallN + 1;
+	if (y > -3.0 && iSmallN < 12)
 	{
 		int iTime = 200 + sti(rShip.Class) * 300 + rand(900);
 		PostEvent("NetClient_ShipDetonateSmall", iTime, "l", wNetID);
@@ -829,6 +841,7 @@ void NetClient_ShipDetonate(ref rClient, bool bMakeSmallBoom)
 		CreateParticleSystem("blast", x1 + x, y1, z1 + z, 0.0, 0.0, 0.0, 0);
 	}
 
+	rClient.DetSmallN = 0;		// COOP s64
 	if (bMakeSmallBoom) { PostEvent("NetClient_ShipDetonateSmall", 600 + rand(1000), "l", sti(rClient.index)); }
 }
 
@@ -839,7 +852,7 @@ void NetClient_ShipChangeCharge(string sNewCharge)
 	NMAddByte(iSMSg, NC_SHIP);
 	NMAddByte(iSMSg, NSC_SHIP_CHANGE_CHARGE);
 	NMAddString(iSMSg, sNewCharge, 32);
-	NetClient_SendMessage(iSMSg, false);
+	NetClient_SendMessage(iSMSg, NetClient_CoopSeaOn());		// COOP s50x: the coop host changes it (guaranteed)
 	NMDelete(iSMsg);
 }
 
@@ -1239,6 +1252,7 @@ int NetClient_ActivePerkWait(int iPerk)
 void NetClient_UseActivePerk(int iPerk)
 {
 	if (iPerk < 0 || iPerk >= NET_APERK_NUM) { return; }
+	if (NetClient_CoopSeaOn()) { NetClient_CoopPerkUse(iPerk); return; }		// COOP s62: the perks of single player of our own ship (the host)
 	if (!NetClient_SeaPerk(NET_SPERK_ACTIVE0 + iPerk)) { return; }		// COOP s28
 	if (NetClient_IsThisShipDead()) { return; }
 

@@ -1610,7 +1610,12 @@ void CreateFortsNPC(aref loc)
 		int iNation = GetCityNation(loc.parent_colony);	
 		if(iNation == -1) return;
 		string slai_group = GetNationNameByType(iNation)  + "_citizens";
-		if (locations[reload_cur_location_index].type == "jail" && GetNationRelation2MainCharacter(iNation) == RELATION_ENEMY && !CheckAttribute(loc, "loginNpc"))
+		bool bFromJail = false;		// COOP s77: the client of the coop has no last location (index -1): the line broke and no soldier was made
+		if (reload_cur_location_index >= 0 && reload_cur_location_index < MAX_LOCATIONS)
+		{
+			if (CheckAttribute(&locations[reload_cur_location_index], "type")) { if (locations[reload_cur_location_index].type == "jail") { bFromJail = true; } }
+		}
+		if (bFromJail && GetNationRelation2MainCharacter(iNation) == RELATION_ENEMY && !CheckAttribute(loc, "loginNpc"))
 		{
 			LAi_group_AttackGroup(slai_group, LAI_GROUP_PLAYER);
 			return;

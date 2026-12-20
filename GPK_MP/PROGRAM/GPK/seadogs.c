@@ -33,6 +33,7 @@
 #include "GPK\ITEMS\itemLogic.c"
 #include "GPK\ITEMS\items_utilite.c"
 #include "GPK\net\net.c"
+#include "GPK\ShipWalk.c"		// COOP s75: walking the own ship
 #include "GPK\store\store.h"
 #include "GPK\interface\interface.c"
 
@@ -1121,9 +1122,11 @@ void ProcessControls()
 		if (ControlName == "QuickLoad") { MakeQuickLoad(); }
 	}
 
-    if (dialogRun) return;
+    if (dialogRun) { if (!Dialog_CoopHostFree(ControlName)) return; }		// COOP s76: a player talks in the name of the host: he goes on
 	if (sti(InterfaceStates.Launched)==true) return;
 
+	// s53: F2 of a coop officer everywhere (at sea and on the world map too): his windows
+	if (bNCCoop) { if (ControlName == "Interface") { NetClient_CoopF2Open(); return; } }
 	// COOP: land duel of the net game (net\Land.c): Esc opens the menu of the net game, no single player screens
 	if (NetLand_IsActive())
 	{

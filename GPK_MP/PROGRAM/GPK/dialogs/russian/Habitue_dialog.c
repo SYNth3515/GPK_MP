@@ -24,6 +24,7 @@ void ProcessDialogEvent()
 	// boal 13.03.2004 -->
 	int d1,d2,d3,d4;
 	bool ok;
+	bool bHabFree;		// COOP s90i
 	// boal 13.03.2004 <--
     ref sld;
     
@@ -111,11 +112,14 @@ void ProcessDialogEvent()
 			}
 			
             ok = CheckFreeSitFront(npchar); //checkAttribute(npchar, "Default.ToLocator"); // есть куда сесть
+			if (iDlgCoopW >= 0) { ok = true; }		// COOP s79: a coop player who talks for the host: the games run without the table
             
             dialog.text = "Не загораживай мне свет, мух в кружке не видно!";
             link.l1 = "Уже отош"+ GetSexPhrase("ел","ла") +"...";
 		    link.l1.go = "exit";
-		    if (!chrDisableReloadToLocation)
+		    bHabFree = !chrDisableReloadToLocation;
+		    if (iDlgCoopW >= 0) { bHabFree = true; }		// COOP s90i: a quest scene of the host does not stop a coop player elsewhere
+		    if (bHabFree)
 		    {
 	            switch (npchar.quest.last_theme)
 				{
@@ -124,10 +128,11 @@ void ProcessDialogEvent()
 						link.l1 = "Может, я и "+ GetSexPhrase("морской волк","морская волчица") +", только это не значит, что я буду поить всякую рвань...";
 						link.l1.go = "exit";
 
-						if (makeint(pchar.money) >= 100 && ok) // только старые острова окучены на сесть
+						if (makeint(pchar.money) >= 100 && ok) // COOP s90: a coop player drinks too (begin_sit at once, no table) // COOP s79: no drinking for a coop player (it sits the host) // только старые острова окучены на сесть
 						{
 							link.l2 = "Я и сам"+ GetSexPhrase("","а") +" с радостью присоединюсь к тебе, за компанию.";
 							link.l2.go = "talk_with_alchogol";
+							if (iDlgCoopW >= 0) { link.l2.go = "begin_sit"; }		// COOP s90
 						}
 						else
 						{
@@ -221,7 +226,76 @@ void ProcessDialogEvent()
 			link.l3.go = "exit";
 		break;
 		
+		case "Cards_CoopR100":		// COOP s79
+			pchar.GenQuest.Cards.iRate = 100;
+			Dialog.text = "Хорошо, играем по 100 монет.";
+			link.l1 = "Начинаем!";
+			link.l1.go = "Cards_CoopRGo";
+			link.l2 = "Что-то я играть раздумал"+ GetSexPhrase("","а") +".";
+			link.l2.go = "exit";
+		break;
+
+		case "Cards_CoopR500":		// COOP s79
+			pchar.GenQuest.Cards.iRate = 500;
+			Dialog.text = "Хорошо, играем по 500 монет.";
+			link.l1 = "Начинаем!";
+			link.l1.go = "Cards_CoopRGo";
+			link.l2 = "Что-то я играть раздумал"+ GetSexPhrase("","а") +".";
+			link.l2.go = "exit";
+		break;
+
+		case "Cards_CoopR1000":		// COOP s79
+			pchar.GenQuest.Cards.iRate = 1000;
+			Dialog.text = "Хорошо, играем по 1000 монет.";
+			link.l1 = "Начинаем!";
+			link.l1.go = "Cards_CoopRGo";
+			link.l2 = "Что-то я играть раздумал"+ GetSexPhrase("","а") +".";
+			link.l2.go = "exit";
+		break;
+
+		case "Cards_CoopRGo":		// COOP s79: the game runs on the machine of the player with his own money (net\coop\CoopHost.c CoopGame_Open)
+			if (!CheckCardsGameSmallRate())
+			{
+				dialog.text = "О тебе ходит слава непревзойденного шулера. Я не буду с тобой играть в карты вообще.";
+				link.l1 = "Все врут! Ну и не нужно.";
+				link.l1.go = "exit";
+				break;
+			}
+			if (Dialog_CoopMoney() < sti(pchar.GenQuest.Cards.iRate) * 3)
+			{
+				dialog.text = "Да ты, "+ GetSexPhrase("дружок","дорогуша") +", на мели. Приходи, когда разбогатеешь.";
+				link.l1 = "Ладно.";
+				link.l1.go = "exit";
+				break;
+			}
+			if (sti(NPChar.Money) < sti(pchar.GenQuest.Cards.iRate) * 3)
+			{
+				dialog.text = "Я уже проигрался в пух и прах, не мой день.";
+				link.l1 = "Ладно.";
+				link.l1.go = "exit";
+				break;
+			}
+			pchar.GenQuest.Cards.npcharIdx = npchar.index;
+			pchar.GenQuest.Cards.SitType = false;
+			Diag.CurrentNode = Diag.TempNode;
+			DialogExit();
+			LaunchCardsGame();
+		break;
+
 		case "Cards_begin":
+			if (iDlgCoopW >= 0)		// COOP s79: a coop player: no table (it sits the host), the rate by choice (no edit field)
+			{
+				Dialog.text = "Тогда давай определимся со ставкой.";
+				link.l1 = "По 100 монет.";
+				link.l1.go = "Cards_CoopR100";
+				link.l2 = "По 500 монет.";
+				link.l2.go = "Cards_CoopR500";
+				link.l3 = "По 1000 монет.";
+				link.l3.go = "Cards_CoopR1000";
+				link.l4 = "Пожалуй, мне пора.";
+				link.l4.go = "exit";
+				break;
+			}
 			Diag.tempnode = "Cards_Node";
 			Diag.CurrentNode = Diag.TempNode;
 			DialogExit();
@@ -369,7 +443,76 @@ void ProcessDialogEvent()
 			link.l3.go = "exit";
 		break;
 
+		case "Dice_CoopR100":		// COOP s79
+			pchar.GenQuest.Dice.iRate = 100;
+			Dialog.text = "Хорошо, играем по 100 монет.";
+			link.l1 = "Начинаем!";
+			link.l1.go = "Dice_CoopRGo";
+			link.l2 = "Что-то я играть раздумал"+ GetSexPhrase("","а") +".";
+			link.l2.go = "exit";
+		break;
+
+		case "Dice_CoopR500":		// COOP s79
+			pchar.GenQuest.Dice.iRate = 500;
+			Dialog.text = "Хорошо, играем по 500 монет.";
+			link.l1 = "Начинаем!";
+			link.l1.go = "Dice_CoopRGo";
+			link.l2 = "Что-то я играть раздумал"+ GetSexPhrase("","а") +".";
+			link.l2.go = "exit";
+		break;
+
+		case "Dice_CoopR1000":		// COOP s79
+			pchar.GenQuest.Dice.iRate = 1000;
+			Dialog.text = "Хорошо, играем по 1000 монет.";
+			link.l1 = "Начинаем!";
+			link.l1.go = "Dice_CoopRGo";
+			link.l2 = "Что-то я играть раздумал"+ GetSexPhrase("","а") +".";
+			link.l2.go = "exit";
+		break;
+
+		case "Dice_CoopRGo":		// COOP s79: the game runs on the machine of the player with his own money (net\coop\CoopHost.c CoopGame_Open)
+			if (!CheckDiceGameSmallRate())
+			{
+				dialog.text = "О тебе ходит слава непревзойденного шулера. Я не буду с тобой играть в кубики вообще.";
+				link.l1 = "Все врут! Ну и не нужно.";
+				link.l1.go = "exit";
+				break;
+			}
+			if (Dialog_CoopMoney() < sti(pchar.GenQuest.Dice.iRate) * 3)
+			{
+				dialog.text = "Да ты, "+ GetSexPhrase("дружок","дорогуша") +", на мели. Приходи, когда разбогатеешь.";
+				link.l1 = "Ладно.";
+				link.l1.go = "exit";
+				break;
+			}
+			if (sti(NPChar.Money) < sti(pchar.GenQuest.Dice.iRate) * 3)
+			{
+				dialog.text = "Я уже проигрался в пух и прах, не мой день.";
+				link.l1 = "Ладно.";
+				link.l1.go = "exit";
+				break;
+			}
+			pchar.GenQuest.Dice.npcharIdx = npchar.index;
+			pchar.GenQuest.Dice.SitType = false;
+			Diag.CurrentNode = Diag.TempNode;
+			DialogExit();
+			LaunchDiceGame();
+		break;
+
 		case "Dice_begin":
+			if (iDlgCoopW >= 0)		// COOP s79: a coop player: no table (it sits the host), the rate by choice (no edit field)
+			{
+				Dialog.text = "Тогда давай определимся со ставкой.";
+				link.l1 = "По 100 монет.";
+				link.l1.go = "Dice_CoopR100";
+				link.l2 = "По 500 монет.";
+				link.l2.go = "Dice_CoopR500";
+				link.l3 = "По 1000 монет.";
+				link.l3.go = "Dice_CoopR1000";
+				link.l4 = "Пожалуй, мне пора.";
+				link.l4.go = "exit";
+				break;
+			}
 			Diag.tempnode = "Dice_Node";
 			Diag.CurrentNode = Diag.TempNode;
 			DialogExit();
@@ -844,7 +987,8 @@ void ProcessDialogEvent()
 						link.l3.go = "sit_case_2_enemy2";
 					}
 					link.l4 = "Спокойней! Ты чего забыл? Я твой единственный настоящий друг!";
-					link.l4.go = "sit_case_2_friend";					
+					link.l4.go = "sit_case_2_friend";
+					if (iDlgCoopW >= 0) { DeleteAttribute(link, "l2"); DeleteAttribute(link, "l3"); }		// COOP s90: no fight					
 				break;
 
 				case 2:
@@ -867,6 +1011,7 @@ void ProcessDialogEvent()
 						dialog.text = "...И тогда я схв-схватил его шпагу за л-лезвие и...";
 						link.l1 = "... и-ик! А она мне и г-говорит...";
 					link.l1.go = "sit_case_4_exit";
+					if (iDlgCoopW >= 0) { link.l1.go = "sit_2"; }		// COOP s90: no robbery of the host
 					}
 				break;
 
@@ -920,8 +1065,11 @@ void ProcessDialogEvent()
 			//navy --> Alcohol
 			if (CheckAttribute(pchar, "questTemp.Rum"))
 			{
+				if (iDlgCoopW < 0)		// COOP s90: a coop player drank, not the host
+				{
 				if (sti(pchar.questTemp.Rum) < 3) LAi_AlcoholSetDrunk(pchar, 51, 5600);
 				else LAi_AlcoholSetDrunk(pchar, 71, sti(pchar.questTemp.Rum)*2800);
+				}
 			}
 			//<-- navy
 			Diag.CurrentNode = Diag.TempNode;
@@ -953,6 +1101,7 @@ void ProcessDialogEvent()
 			dialog.text = "А-а-а! Уберите "+ GetSexPhrase("его","ее") +" от меня!!";
 			link.l1 = "Да ты успокойся... ик... больно не будет!";
 			link.l1.go = "tavern_keeper";
+			if (iDlgCoopW >= 0) { link.l1.go = "exit_sit"; }		// COOP s90: no scene with the host
 		break;
 /*
 		case "sit_case_2_enemy":
@@ -1017,8 +1166,11 @@ void ProcessDialogEvent()
 			//navy --> Alcohol
 			if (CheckAttribute(pchar, "questTemp.Rum"))
 			{
+				if (iDlgCoopW < 0)		// COOP s90: a coop player drank, not the host
+				{
 				if (sti(pchar.questTemp.Rum) < 3) LAi_AlcoholSetDrunk(pchar, 51, 5600);
 				else LAi_AlcoholSetDrunk(pchar, 71, sti(pchar.questTemp.Rum)*2800);
+				}
 			}
 			//<-- navy
 			Diag.CurrentNode = Diag.TempNode;
@@ -1031,8 +1183,11 @@ void ProcessDialogEvent()
 			//navy --> Alcohol
 			if (CheckAttribute(pchar, "questTemp.Rum"))
 			{
+				if (iDlgCoopW < 0)		// COOP s90: a coop player drank, not the host
+				{
 				if (sti(pchar.questTemp.Rum) < 3) LAi_AlcoholSetDrunk(pchar, 51, 5600);
 				else LAi_AlcoholSetDrunk(pchar, 71, sti(pchar.questTemp.Rum)*2800);
+				}
 			}
 			//<-- navy
 			Diag.CurrentNode = Diag.TempNode;
@@ -1046,8 +1201,11 @@ void ProcessDialogEvent()
 			//navy --> Alcohol
 			if (CheckAttribute(pchar, "questTemp.Rum"))
 			{
+				if (iDlgCoopW < 0)		// COOP s90: a coop player drank, not the host
+				{
 				if (sti(pchar.questTemp.Rum) < 3) LAi_AlcoholSetDrunk(pchar, 51, 5600);
 				else LAi_AlcoholSetDrunk(pchar, 71, sti(pchar.questTemp.Rum)*2800);
+				}
 			}
 			//<-- navy
 			Diag.CurrentNode = Diag.TempNode;

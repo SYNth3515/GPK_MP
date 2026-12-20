@@ -1,0 +1,31 @@
+; mod "sprint": [sprint] from [run] 2..18 on the sprint frames 8711..8727
+[sprint]
+speed = 0.80
+loop = true
+type = normal
+start_time = 8711
+end_time = 8727
+data = "Blend time", "0.3"		; sec
+data = "Walk speed", "1.82"		; m/sec
+data = "Turn speed", "5.5"		; rad/sec
+event = "LStep", 8715, normal
+event = "RStep", 8723, normal
+; mod "sprint": [fight sprint] from [fight run] 6318..6333 on the sprint frames 9573..9588
+[fight sprint]
+start_time = 9573
+end_time = 9588
+speed = 0.63
+data = "Blend time", "0.2"		; sec
+data = "Walk speed", "1.68"		; m/sec
+data = "Turn speed", "3.5"		; rad/sec
+event = "RStep", 9576, normal
+event = "LStep", 9584, normal
+; mod "sprint": [swim sprint] from [swim] 241..269 on the sprint frames 9617..9645
+[swim sprint]
+start_time = 9617
+end_time = 9645
+speed = 1.76
+data = "Blend time", "0.4"		; sec
+data = "Walk speed", "2.00"		; m/sec
+data = "Turn speed", "5.5"		; rad/sec
+event = "swim", 9621, normal

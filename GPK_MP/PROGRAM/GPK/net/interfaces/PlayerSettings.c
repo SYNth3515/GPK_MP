@@ -27,6 +27,8 @@ void InitInterface(string iniName)
 	SetEventHandler("OnPsLoadout", "PS_LoOpen", 0);
 	SetEventHandler("OnPsShip", "PS_ShipOpen", 0);
 	SetEventHandler("OnPsPreview", "PS_Preview", 0);		// COOP: the preview of the skin
+	SetEventHandler("NetInfoShow", "PS_InfoShow", 0);		// COOP s66: the right click in the loadout: a description (net\NetInfo.c)
+	SetEventHandler("MouseRClickUp", "NetInfo_Hide", 0);
 	SetEventHandler("OnLoApply", "PS_LoApply", 0);
 	SetEventHandler("OnLoBack", "PS_LoBack", 0);
 	SetEventHandler("CheckButtonChange", "PS_CheckButtonChange", 0);
@@ -557,6 +559,8 @@ void IDoExit(int exitCode)
 	DelEventHandler("OnPsLoadout", "PS_LoOpen");
 	DelEventHandler("OnPsShip", "PS_ShipOpen");
 	DelEventHandler("OnPsPreview", "PS_Preview");
+	DelEventHandler("NetInfoShow", "PS_InfoShow");		// COOP s66
+	DelEventHandler("MouseRClickUp", "NetInfo_Hide");
 	DelEventHandler("OnLoApply", "PS_LoApply");
 	DelEventHandler("OnLoBack", "PS_LoBack");
 	DelEventHandler("CheckButtonChange", "PS_CheckButtonChange");
@@ -589,4 +593,10 @@ int ScrollGetTexture()
 	Trace("ScrollGetTexture: " + iTexture + ", " + sName);
 	
 	return iTexture;
+}
+
+// COOP s66: the right click on a part of the loadout window: its description (net\NetInfo.c, as net\interfaces\NetMenu.c)
+void PS_InfoShow()
+{
+	NetInfo_Land(GetCurrentNode());
 }

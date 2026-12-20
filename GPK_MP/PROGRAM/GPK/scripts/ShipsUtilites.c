@@ -1205,6 +1205,11 @@ void MakeCloneShipDeck(ref chr, bool map2sea)
 	CopyAttributes(rClone, rOrg);
 	rClone.id = toLocId;
 	rClone.index = iClone;
+	if (CheckAttribute(rClone, "ShipWalk"))		// COOP s75: our own deck (GPK\ShipWalk.c) has doors to our hold
+	{
+		DeleteAttribute(rClone, "reload");
+		DeleteAttribute(rClone, "ShipWalk");
+	}
 }
 
 void MakeCloneFortBoarding(string fromLocId)

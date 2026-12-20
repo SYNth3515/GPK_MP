@@ -47,7 +47,11 @@ void NetServer_OnNetMessage()
 		if (wNetClientID != DST_INVALID)
 		{
 			rClient = NetServer_GetClient(wNetClientID);
-			if (iPacketIndex <= sti(rClient.LastPacketIndex)) { return; }	// check for 32767 << 1
+			// COOP s87: the number of a guaranteed packet is a word: after its wrap every new packet was "old" and dropped (the blows of
+			// the NPC, the death of the host in a long game): old = the same or up to 16384 behind
+			int iPkD = iPacketIndex - sti(rClient.LastPacketIndex);
+			if (iPkD == 0) { return; }
+			if (iPkD < 0 && iPkD > -16384) { return; }
 			rClient.LastPacketIndex = iPacketIndex;
 		}
 	}
