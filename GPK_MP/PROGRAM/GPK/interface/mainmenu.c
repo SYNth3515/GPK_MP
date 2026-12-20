@@ -186,6 +186,7 @@ void MainMenu_OnVK()
 // COOP s46o: the button "Обновить" (only when the version is old): gpk_updater.ps1 next to engine.exe waits for the end of the
 // game, takes the changed files of the latest GitHub release, installs them and starts the game again. "gpk:" runs hidden
 // (CREATE_NO_WINDOW): "start" gives the PowerShell its own window with the progress.
+int iMMUpdWait = 0;	// s96
 void MainMenu_OnUpdate()
 {
 	if (NFExist("gpk_updater.ps1") == 0)
@@ -194,8 +195,27 @@ void MainMenu_OnUpdate()
 		return;
 	}
 	Trace("COOP: main menu update: gpk_updater.ps1 starts, the game quits");
-	OpenURL("gpk:cmd /c start powershell -NoProfile -ExecutionPolicy Bypass -File gpk_updater.ps1");
+	OpenURL("gpk:powershell -NoProfile -ExecutionPolicy Bypass -File gpk_updater.ps1 -Spawn");	// s96: no cmd (a cmd AutoRun changed the folder)
 	SetNodeUsing("BTN_UPDATE", false);
+	iMMUpdWait = 0;
+	SetEventHandler("MM_UpdWait", "MM_UpdWait", 0);
+	PostEvent("MM_UpdWait", 200);
+}
+
+// s96: with mods the game runs from the modloader build folder and the modloader removes it as soon as the game ends:
+// the hidden PowerShell must read its stub first. It leaves .modloader_spawned there; without mods: quit at once
+void MM_UpdWait()
+{
+	iMMUpdWait++;
+	bool bGo = true;
+	if (NFExist(".modloader_session") != 0)
+	{
+		if (NFExist(".modloader_spawned") == 0) { bGo = false; }
+	}
+	if (iMMUpdWait > 100) { bGo = true; }
+	if (!bGo) { PostEvent("MM_UpdWait", 200); return; }
+	Trace("COOP s96: the updater is up after " + iMMUpdWait + " checks, the game quits");
+	DelEventHandler("MM_UpdWait", "MM_UpdWait");
 	SetEventHandler("frame","QuitPress",0);
 }
 

@@ -8,7 +8,8 @@ param(
     [string]$Tag = '',
     [switch]$DryRun,
     [switch]$NoRestart,
-    [string]$Only = ''                   # для проверки: только пути с этим началом
+    [string]$Only = '',                  # для проверки: только пути с этим началом
+    [switch]$Spawn
 )
 
 $ErrorActionPreference = 'Stop'
@@ -24,6 +25,22 @@ $ScriptPath = $MyInvocation.MyCommand.Path
 if (-not $GameDir) { $GameDir = Split-Path -Parent $ScriptPath }
 $GameDir = [IO.Path]::GetFullPath($GameDir)
 $LogFile = Join-Path $GameDir 'gpk_updater.log'
+# s96: -Spawn = started hidden by the game (gpk:powershell, no cmd: cmd /c start lost the folder on a PC with a cmd
+# AutoRun): start this script again in its own visible window and end
+if ($Spawn) {
+    $a = '-NoProfile -ExecutionPolicy Bypass -File "' + $ScriptPath + '" -GameDir "' + $GameDir + '"'
+    if ($Tag) { $a += ' -Tag "' + $Tag + '"' }
+    if ($Only) { $a += ' -Only "' + $Only + '"' }
+    if ($DryRun) { $a += ' -DryRun' }
+    if ($NoRestart) { $a += ' -NoRestart' }
+    Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WorkingDirectory $GameDir | Out-Null
+    # s96: the game waits for this mark in the modloader build folder before it quits: the modloader removes the folder
+    # (and the stub this was started from) as soon as the game ends
+    foreach ($rd in @([Environment]::CurrentDirectory, (Join-Path $GameDir 'Versions\_modrun'))) {
+        try { if (Test-Path -LiteralPath (Join-Path $rd '.modloader_session')) { [IO.File]::WriteAllText((Join-Path $rd '.modloader_spawned'), 'ok') } } catch {}
+    }
+    exit 0
+}
 try { $Host.UI.RawUI.WindowTitle = 'GPK_MP - обновление' } catch {}
 
 function Say([string]$s, [string]$c = 'Gray') {
@@ -74,6 +91,10 @@ if (-not $DryRun) {
         Start-Sleep -Milliseconds 500
     }
     Start-Sleep -Milliseconds 500
+    # s96: the modloader session that ran the game takes its logs back and removes the build folder: let it end
+    $sess = Join-Path $GameDir 'Versions\_modrun\.modloader_session'
+    for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath $sess); $i++) { Start-Sleep -Milliseconds 250 }
+    Get-ChildItem -LiteralPath $GameDir -Filter '*.gpkold' -Recurse -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
 }
 
 # 2. запись в папку игры (Program Files требует прав администратора: один запрос UAC)
@@ -186,7 +207,15 @@ if ($need.Count -gt 0) {
             }
             $tmp = $local + '.gpkupd'
             [IO.File]::WriteAllBytes($tmp, $b)
-            Move-Item -LiteralPath $tmp -Destination $local -Force
+            # s96: a file still in use (GPK_ModLoader.exe of the session that started the game) cannot be replaced, but
+            # it can be renamed: the old copy goes aside and is removed at the next update
+            try { Move-Item -LiteralPath $tmp -Destination $local -Force }
+            catch {
+                $old = $local + '.gpkold'
+                Remove-Item -LiteralPath $old -Force -ErrorAction SilentlyContinue
+                Move-Item -LiteralPath $local -Destination $old -Force
+                Move-Item -LiteralPath $tmp -Destination $local -Force
+            }
         } catch { Fail ('не удалось записать ' + $rel + ': ' + $_.Exception.Message) }
         $got += $f[2]
     }
@@ -199,7 +228,15 @@ if ($need.Count -gt 0) {
 Remove-Item (Join-Path $GameDir 'gpk_update.ini') -Force -ErrorAction SilentlyContinue
 if (-not $NoRestart) {
     Say 'Запускаю игру...' 'Cyan'
-    Start-Process -FilePath $exe -WorkingDirectory $GameDir | Out-Null
+    # s96: the game started from the launcher passes GPK_MODLOADER on to us; engine.exe would take it for its launcher and
+    # run without mods. Without it engine.exe (p80) goes through GPK_ModLoader.exe --auto with the enabled mods.
+    Remove-Item Env:GPK_MODLOADER -ErrorAction SilentlyContinue
+    $ml = Join-Path $GameDir 'GPK_ModLoader.exe'
+    # the old modloader takes the logs back from the build folder after the game: wait for it
+    $sess = Join-Path $GameDir 'Versions\_modrun\.modloader_session'
+    for ($i = 0; $i -lt 40 -and (Test-Path -LiteralPath $sess); $i++) { Start-Sleep -Milliseconds 250 }
+    if (Test-Path -LiteralPath $ml) { Start-Process -FilePath $ml -ArgumentList '--auto' -WorkingDirectory $GameDir | Out-Null }
+    else { Start-Process -FilePath $exe -WorkingDirectory $GameDir | Out-Null }
 }
 Start-Sleep -Seconds 3
 exit 0

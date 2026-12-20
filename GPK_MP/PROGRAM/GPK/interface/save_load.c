@@ -1161,18 +1161,31 @@ void SaveOld_Go()
 // COOP s65: "Обновить сохранения": SaveTransfer.ps1 -All waits for the end of the game, converts the saves of the single
 // player in every profile of SAVE and marks the saves of the mod, then (-Restart) starts engine.exe again. "gpk:" runs
 // hidden (CREATE_NO_WINDOW): "start" gives the PowerShell its own window with the progress.
+int iSaveUpdWait = 0;	// s96
 void SaveUpd_Go()
 {
 	if (NFExist("SaveTransfer.ps1") == 0) { return; }
 	Trace("COOP s65: SaveTransfer.ps1 -All -Restart starts, the game quits");
-	OpenURL("gpk:cmd /c start powershell -NoProfile -ExecutionPolicy Bypass -File SaveTransfer.ps1 -All -Restart");
+	OpenURL("gpk:powershell -NoProfile -ExecutionPolicy Bypass -File SaveTransfer.ps1 -All -Restart -Spawn");	// s96: no cmd (a cmd AutoRun changed the folder)
 	SetSelectable("BTN_SAVEUPD", false);
+	iSaveUpdWait = 0;
 	SetEventHandler("SaveUpd_Quit", "SaveUpd_Quit", 0);
 	PostEvent("SaveUpd_Quit", 300);
 }
 
+// s96: with mods the game runs from the modloader build folder and the modloader removes it as soon as the game ends:
+// the hidden PowerShell must read its stub first. It leaves .modloader_spawned there; without mods: quit at once
 void SaveUpd_Quit()
 {
+	iSaveUpdWait++;
+	bool bGo = true;
+	if (NFExist(".modloader_session") != 0)
+	{
+		if (NFExist(".modloader_spawned") == 0) { bGo = false; }
+	}
+	if (iSaveUpdWait > 100) { bGo = true; }
+	if (!bGo) { PostEvent("SaveUpd_Quit", 200); return; }
+	Trace("COOP s96: SaveTransfer is up after " + iSaveUpdWait + " checks, the game quits");
 	DelEventHandler("SaveUpd_Quit", "SaveUpd_Quit");
 	ExitProgram();
 }

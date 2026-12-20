@@ -8,7 +8,7 @@
 # При загрузке скрипты мода приводят сохранение к текущему формату (interface\BaseInterface.c SaveVer_Check).
 # -All: без вопросов обновить все профили SAVE мода (кнопка «Обновить сохранения» в меню загрузки), -Restart: потом запустить игру.
 # Совместимо с PowerShell 2.0 (Windows 7).
-param([string]$SpRoot = 'D:\Games\GPK', [switch]$All, [switch]$Restart)
+param([string]$SpRoot = 'D:\Games\GPK', [switch]$All, [switch]$Restart, [switch]$Spawn, [switch]$Mods)
 $ErrorActionPreference = 'Stop'
 
 $cs = @'
@@ -156,6 +156,22 @@ $MpRoot = Split-Path -Parent $MyInvocation.MyCommand.Path
 # s90: started by the modloader stub of the build folder (the game ran with mods): the restart goes through the modloader
 $MyPath = $MyInvocation.MyCommand.Path
 $FromBuild = @(Get-PSCallStack | Where-Object { $_.ScriptName -and $_.ScriptName -ne $MyPath }).Count -gt 0
+if ($Mods) { $FromBuild = $true }
+# s96: -Spawn = started hidden by the game (gpk:powershell, no cmd: cmd /c start lost the folder on a PC with a cmd
+# AutoRun): start this script again in its own visible window and end
+if ($Spawn) {
+    $a = '-NoProfile -ExecutionPolicy Bypass -File "' + $MyPath + '" -SpRoot "' + $SpRoot + '"'
+    if ($All) { $a += ' -All' }
+    if ($Restart) { $a += ' -Restart' }
+    if ($FromBuild) { $a += ' -Mods' }
+    Start-Process -FilePath 'powershell.exe' -ArgumentList $a -WorkingDirectory $MpRoot | Out-Null
+    # s96: the game waits for this mark in the modloader build folder before it quits: the modloader removes the folder
+    # (and the stub this was started from) as soon as the game ends
+    foreach ($rd in @([Environment]::CurrentDirectory, (Join-Path $MpRoot 'Versions\_modrun'))) {
+        try { if (Test-Path -LiteralPath (Join-Path $rd '.modloader_session')) { [IO.File]::WriteAllText((Join-Path $rd '.modloader_spawned'), 'ok') } } catch {}
+    }
+    exit 0
+}
 $MpSave = Join-Path $MpRoot 'SAVE'
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $BkRoot = Join-Path (Join-Path $MpRoot '_save_backup') $stamp
